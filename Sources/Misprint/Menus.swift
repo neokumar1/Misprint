@@ -37,7 +37,7 @@ struct StudioToolbar: ToolbarContent {
                 Button("Copy", systemImage: "doc.on.doc") { studio.copy() }.help("Copy the print (⌘C)")
             }
             ToolbarItem(placement: .primaryAction) {
-                Menu("Save", systemImage: "square.and.arrow.down") { SaveButtons(studio: studio) }
+                Menu("Save", systemImage: "square.and.arrow.down") { SaveButtons(studio: studio, shortcuts: false) }
                     .help("Save a picture or a loop")
                     .disabled(studio.isSaving)
             }
@@ -77,12 +77,14 @@ private struct FormatPicker: View {
 
 private struct SaveButtons: View {
     let studio: Studio
+    /// File > Save owns ⌘S, ⇧⌘S and ⌥⌘S. The toolbar uses the same buttons without them.
+    var shortcuts = true
 
     var body: some View {
-        Button("Picture…") { studio.save(.picture) }.keyboardShortcut("s")
+        Button("Picture…") { studio.save(.picture) }.keyboardShortcut(shortcuts ? KeyboardShortcut("s") : nil)
         Group {
-            Button("Video Loop…") { studio.save(.video) }.keyboardShortcut("s", modifiers: [.command, .shift])
-            Button("GIF Loop…") { studio.save(.gif) }.keyboardShortcut("s", modifiers: [.command, .option])
+            Button("Video Loop…") { studio.save(.video) }.keyboardShortcut(shortcuts ? KeyboardShortcut("s", modifiers: [.command, .shift]) : nil)
+            Button("GIF Loop…") { studio.save(.gif) }.keyboardShortcut(shortcuts ? KeyboardShortcut("s", modifiers: [.command, .option]) : nil)
             Divider()
             Button("Huge Picture, \(Export.largest) Pixels…") { studio.save(.picture, long: Export.largest) }
         }
@@ -99,10 +101,10 @@ enum Help {
 }
 
 struct StudioCommands: Commands {
-    @Bindable var studio: Studio
     let tour: Tour
 
     var body: some Commands {
+        @Bindable var studio = tour.studio
         let hasPrint = studio.proof != nil
         CommandGroup(replacing: .newItem) {
             Button("Open…") { studio.isChoosingFile = true }.keyboardShortcut("o")
@@ -127,18 +129,18 @@ struct StudioCommands: Commands {
             Divider()
             Picker("Move with the Pointer", selection: $studio.picked) {
                 ForEach(studio.isPlain ? [] : Array(studio.look.plates.enumerated()), id: \.offset) { index, plate in
-                    Text(plate.ink).tag(Int?.some(index)).keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                    Text(plate.ink).tag(Int?.some(index))
                 }
-                Text("The Photo").tag(Int?.none).keyboardShortcut("0")
+                Text("The Photo").tag(Int?.none)
             }
             .pickerStyle(.inline)
             Divider()
             Group {
-                Button("Move Ink Left") { inText(#selector(NSResponder.moveToLeftEndOfLine)) { studio.nudge(x: -0.001, y: 0) } }.keyboardShortcut(.leftArrow)
-                Button("Move Ink Right") { inText(#selector(NSResponder.moveToRightEndOfLine)) { studio.nudge(x: 0.001, y: 0) } }.keyboardShortcut(.rightArrow)
-                Button("Move Ink Up") { inText(#selector(NSResponder.moveToBeginningOfDocument)) { studio.nudge(x: 0, y: -0.001) } }.keyboardShortcut(.upArrow)
-                Button("Move Ink Down") { inText(#selector(NSResponder.moveToEndOfDocument)) { studio.nudge(x: 0, y: 0.001) } }.keyboardShortcut(.downArrow)
-                Button("Put Ink Back in Place") { inText(#selector(NSResponder.deleteToBeginningOfLine)) { studio.putBack() } }.keyboardShortcut(.delete)
+                Button("Move Ink Left") { inText(#selector(NSResponder.moveToLeftEndOfLine)) { studio.nudge(x: -0.001, y: 0) } }
+                Button("Move Ink Right") { inText(#selector(NSResponder.moveToRightEndOfLine)) { studio.nudge(x: 0.001, y: 0) } }
+                Button("Move Ink Up") { inText(#selector(NSResponder.moveToBeginningOfDocument)) { studio.nudge(x: 0, y: -0.001) } }
+                Button("Move Ink Down") { inText(#selector(NSResponder.moveToEndOfDocument)) { studio.nudge(x: 0, y: 0.001) } }
+                Button("Put Ink Back in Place") { inText(#selector(NSResponder.deleteToBeginningOfLine)) { studio.putBack() } }
             }
             .disabled(studio.picked == nil)
             Divider()
