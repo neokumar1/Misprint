@@ -92,19 +92,20 @@ final class Studio {
     func open(_ url: URL) {
         // Files from outside the sandbox have to be unlocked before the detached read.
         let isLocked = url.startAccessingSecurityScopedResource()
-        open {
+        let opened: Bool = open {
             defer { if isLocked { url.stopAccessingSecurityScopedResource() } }
             return try Photo(url)
         }
-        if press == nil, openElsewhere == nil, isLocked { url.stopAccessingSecurityScopedResource() }
+        if !opened, isLocked { url.stopAccessingSecurityScopedResource() }
     }
 
     func open(_ data: Data) { open { try Photo(data) } }
 
-    /// Whatever is opened last stays, however long the others take.
-    func open(_ read: @escaping @Sendable () async throws -> Photo) {
-        if let openElsewhere { return openElsewhere(read) }
-        guard let press else { return }
+    /// Whatever is opened last stays, however long the others take. Returns whether the reader will run.
+    @discardableResult
+    func open(_ read: @escaping @Sendable () async throws -> Photo) -> Bool {
+        if let openElsewhere { openElsewhere(read); return true }
+        guard let press else { return false }
         opening?.cancel()
         isOpening = true
         let settings = settings
@@ -131,6 +132,7 @@ final class Studio {
             case .failure(let error): problem = error.localizedDescription
             }
         }
+        return true
     }
 
     // MARK: Changing
