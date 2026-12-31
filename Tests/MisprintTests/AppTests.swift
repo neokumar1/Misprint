@@ -183,6 +183,17 @@ private func open(_ studio: Studio) async throws {
         #expect(studio.proof?.stencils.aspect == aspect && aspect == 1.5)
     }
 
+    @Test func everyChangeIsItsOwnStep() {
+        let studio = makeStudio()
+        for paper in ["Fog", "Kraft", "Lemon"] { studio.change { $0.look.paper = paper } }
+        studio.undo.undo()
+        #expect(studio.look.paper == "Kraft")
+        studio.undo.undo()
+        #expect(studio.look.paper == "Fog")
+        studio.undo.redo()
+        #expect(studio.look.paper == "Kraft")
+    }
+
     @Test func undoForgetsAnInkThatIsGone() async throws {
         let studio = makeStudio()
         try await open(studio)
@@ -208,7 +219,6 @@ private func open(_ studio: Studio) async throws {
         _ = studio.touch(.key(nil, "1", isLarge: false))
         #expect(studio.picked == nil)
         studio.change { $0.look.paper = "Black" }
-        try await Task.sleep(for: .milliseconds(50)) // Changes in the same moment are undone together.
         studio.setTexture(.dots)
         try await wait("It's printed") { studio.proof?.settings.look.texture == .dots }
         #expect(studio.look.paper == "White" && studio.look.plates == look.plates && studio.picked == look.plates.count - 1)

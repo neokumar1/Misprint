@@ -48,7 +48,8 @@ final class Studio {
     var isMoving = false
     private(set) var frame: Int?
 
-    @ObservationIgnored let undo = UndoManager()
+    /// By itself, it would take everything until the next click as one step.
+    @ObservationIgnored let undo = { $0.groupsByEvent = false; return $0 }(UndoManager())
     /// A small copy of the photo. It's enough to pick inks, and it knows how the photo was taken.
     @ObservationIgnored private var photo: Photo?
     @ObservationIgnored private var loaded: Press.Loaded?
@@ -150,6 +151,8 @@ final class Studio {
     }
 
     private func remember(_ old: Settings) {
+        undo.beginUndoGrouping()
+        defer { undo.endUndoGrouping() }
         undo.registerUndo(withTarget: self) { studio in
             MainActor.assumeIsolated {
                 let current = studio.settings

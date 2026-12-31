@@ -20,7 +20,19 @@ struct MisprintApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let studio = Studio()
 
-    func applicationDidFinishLaunching(_ notification: Notification) { Export.removeLeftovers() }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Export.removeLeftovers()
+        // SwiftUI only updates a menu when it's opened. Until then, ⌘Z would still be off, as it was before there was a photo.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.modifierFlags.contains(.command), let menu = NSApp.mainMenu { Self.update(menu) }
+            return event
+        }
+    }
+
+    private static func update(_ menu: NSMenu) {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        for item in menu.items { if let submenu = item.submenu { update(submenu) } }
+    }
 
     /// A file that's still being made gets finished first. If that goes wrong, the app stays and says so.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
