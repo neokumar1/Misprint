@@ -15,6 +15,13 @@ private let photo: Data = {
     return try! Export.png(context.makeImage()!)
 }()
 
+/// 12 megapixels, so splitting it takes a moment. Not as wide as the other one.
+private nonisolated let large: Data = {
+    let context = CGContext(data: nil, width: 4000, height: 3000, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(CGColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 2500, height: 3000))
+    return try! Export.png(context.makeImage()!)
+}()
+
 private func wait(_ what: Comment, until isDone: () -> Bool) async throws {
     for _ in 0..<500 where !isDone() { try await Task.sleep(for: .milliseconds(10)) }
     try #require(isDone(), what)
@@ -29,10 +36,10 @@ private func open(_ studio: Studio) async throws {
     @Test func aDragIsUndoneAsOne() async throws {
         let studio = makeStudio()
         try await open(studio)
-        let start = studio.settings, sheet = try #require(studio.proof).sheet
-        #expect(studio.touch(.begin, on: sheet))
-        for _ in 0..<30 { _ = studio.touch(.drag(x: 0.002, y: 0.001), on: sheet) }
-        #expect(studio.touch(.end, on: sheet))
+        let start = studio.settings
+        #expect(studio.touch(.begin))
+        for _ in 0..<30 { _ = studio.touch(.drag(x: 0.002, y: 0.001)) }
+        #expect(studio.touch(.end))
         let end = studio.settings
         #expect(abs(end.look.plates.last!.x - start.look.plates.last!.x - 0.06) < 1e-9)
         #expect(studio.proof?.settings == end)
@@ -47,9 +54,8 @@ private func open(_ studio: Studio) async throws {
     @Test func aClickWithoutMovingIsNothingToUndo() async throws {
         let studio = makeStudio()
         try await open(studio)
-        let sheet = try #require(studio.proof).sheet
-        _ = studio.touch(.begin, on: sheet)
-        _ = studio.touch(.end, on: sheet)
+        _ = studio.touch(.begin)
+        _ = studio.touch(.end)
         #expect(!studio.undo.canUndo)
     }
 
@@ -102,14 +108,13 @@ private func open(_ studio: Studio) async throws {
     @Test func theKeyboardDoesWhatThePointerDoes() async throws {
         let studio = makeStudio()
         try await open(studio)
-        let sheet = try #require(studio.proof).sheet
-        #expect(studio.touch(.key(nil, "1", isLarge: false), on: sheet) && studio.picked == 0)
+        #expect(studio.touch(.key(nil, "1", isLarge: false)) && studio.picked == 0)
         let x = studio.look.plates[0].x
-        #expect(studio.touch(.key(.rightArrow, "", isLarge: true), on: sheet))
+        #expect(studio.touch(.key(.rightArrow, "", isLarge: true)))
         #expect(abs(studio.look.plates[0].x - x - 0.01) < 1e-9)
-        #expect(studio.touch(.key(nil, "\u{1B}", isLarge: false), on: sheet) && studio.picked == nil)
-        #expect(!studio.touch(.key(nil, "x", isLarge: false), on: sheet), "Other keys go on to the menus")
-        #expect(studio.touch(.key(nil, " ", isLarge: false), on: sheet) && studio.isPlaying)
+        #expect(studio.touch(.key(nil, "\u{1B}", isLarge: false)) && studio.picked == nil)
+        #expect(!studio.touch(.key(nil, "x", isLarge: false)), "Other keys go on to the menus")
+        #expect(studio.touch(.key(nil, " ", isLarge: false)) && studio.isPlaying)
         studio.togglePlaying()
         #expect(!studio.isPlaying)
     }
@@ -122,15 +127,69 @@ private func open(_ studio: Studio) async throws {
         studio.change { $0.format = .square }
         var sheet = try #require(studio.proof).sheet
         let left = sheet.photo.minX
-        _ = studio.touch(.begin, on: sheet)
-        _ = studio.touch(.drag(x: 0.1, y: 0), on: sheet)
-        _ = studio.touch(.zoom(99), on: sheet)
-        _ = studio.touch(.end, on: sheet)
+        _ = studio.touch(.begin)
+        _ = studio.touch(.drag(x: 0.1, y: 0))
+        _ = studio.touch(.zoom(99))
+        _ = studio.touch(.end)
         sheet = try #require(studio.proof).sheet
         #expect(studio.look == look && studio.settings.crop.zoom == Crop.zooms.upperBound)
         #expect(sheet.photo.minX > left) // Zoomed in, so less of it is visible.
-        _ = studio.touch(.doubleClick, on: sheet)
+        _ = studio.touch(.doubleClick)
         #expect(studio.settings.crop == Crop())
+    }
+
+    /// The screen can be a few steps behind, and none of them may get lost.
+    @Test func everyStepOfADragCounts() async throws {
+        let studio = makeStudio()
+        try await open(studio)
+        studio.picked = nil
+        studio.change { $0.crop.zoom = 4 }
+        _ = studio.touch(.begin)
+        for _ in 0..<10 { _ = studio.touch(.drag(x: -0.02, y: 0)) }
+        _ = studio.touch(.end)
+        let sheet = try #require(studio.proof).sheet
+        #expect(abs(studio.settings.crop.x - 0.5 - 0.2 / sheet.art.width * sheet.photo.width) < 1e-9)
+    }
+
+    @Test func aDragDoesNotWaitForNewInks() async throws {
+        let studio = makeStudio()
+        studio.open { try Photo(large) }
+        try await wait("The photo is printed") { studio.proof != nil && !studio.isOpening }
+        studio.setInk(.named("Leaf"), of: 0)
+        #expect(studio.proof?.settings.look.plates[0].ink != "Leaf")
+        _ = studio.touch(.begin)
+        var steps = 0
+        while studio.proof?.settings.look.plates[0].ink != "Leaf", steps < 500 {
+            _ = studio.touch(.drag(x: 0.0001, y: 0))
+            try await Task.sleep(for: .milliseconds(2))
+            steps += 1
+        }
+        #expect(steps < 500, "The new ink shows up while the drag goes on")
+        _ = studio.touch(.end)
+        #expect(studio.proof?.settings == studio.settings)
+    }
+
+    @Test func theLastPhotoStays() async throws {
+        let studio = makeStudio()
+        studio.open {
+            try? await Task.sleep(for: .milliseconds(400))
+            return try Photo(large)
+        }
+        #expect(studio.isOpening, "It says that it's working while Photos fetches one")
+        studio.open(photo)
+        try await wait("The quick one is open") { studio.proof != nil && !studio.isOpening }
+        let aspect = studio.proof?.stencils.aspect
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(studio.proof?.stencils.aspect == aspect && aspect == 1.5)
+    }
+
+    @Test func undoForgetsAnInkThatIsGone() async throws {
+        let studio = makeStudio()
+        try await open(studio)
+        studio.addInk()
+        studio.pointedAt = 3
+        studio.undo.undo()
+        #expect(studio.look.plates.count == 3 && studio.pointedAt == nil)
     }
 }
 
@@ -146,8 +205,7 @@ private func open(_ studio: Studio) async throws {
         #expect(studio.isPlain && !studio.isPlaying && studio.picked == nil)
         studio.togglePlaying()
         #expect(!studio.isPlaying, "Nothing would move")
-        let sheet = try #require(studio.proof).sheet
-        _ = studio.touch(.key(nil, "1", isLarge: false), on: sheet)
+        _ = studio.touch(.key(nil, "1", isLarge: false))
         #expect(studio.picked == nil)
         studio.change { $0.look.paper = "Black" }
         try await Task.sleep(for: .milliseconds(50)) // Changes in the same moment are undone together.
@@ -199,9 +257,9 @@ private func open(_ studio: Studio) async throws {
         try await open(studio)
         studio.change { $0.format = .square }
         studio.picked = nil
-        let sheet = try #require(studio.proof).sheet, look = studio.look
-        #expect(studio.touch(.key(.leftArrow, "", isLarge: true), on: sheet) && studio.settings.crop.x > 0.5)
-        #expect(studio.touch(.key(nil, "+", isLarge: false), on: sheet) && studio.settings.crop.zoom > 1 && studio.look == look)
+        let look = studio.look
+        #expect(studio.touch(.key(.leftArrow, "", isLarge: true)) && studio.settings.crop.x > 0.5)
+        #expect(studio.touch(.key(nil, "+", isLarge: false)) && studio.settings.crop.zoom > 1 && studio.look == look)
     }
 }
 
@@ -225,6 +283,20 @@ private func open(_ studio: Studio) async throws {
         #expect(dragged == Export.long(.picture, .original))
     }
 
+    @Test func saysPrintingUntilEverythingIsDone() async throws {
+        let studio = makeStudio(), pasteboard = NSPasteboard.withUniqueName(), place = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
+        defer { pasteboard.releaseGlobally(); try? FileManager.default.removeItem(at: place) }
+        try await open(studio)
+        studio.save(.video, to: place)
+        studio.copy(to: pasteboard)
+        while !FileManager.default.fileExists(atPath: place.path), studio.problem == nil {
+            try #require(studio.isSaving, "The copy is done first, and the video isn't")
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await wait("Both are done") { !studio.isSaving }
+        #expect(FileManager.default.fileExists(atPath: place.path) && pasteboard.data(forType: .png) != nil && studio.problem == nil)
+    }
+
     @Test func aNewFileTakesThePlaceOfTheOldOne() throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), place = folder.appending(path: "Print.png")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -241,6 +313,14 @@ private func open(_ studio: Studio) async throws {
 }
 
 @Suite struct WordmarkTests {
+    @Test("The name is there whatever came last", arguments: Texture.allCases)
+    func isAlwaysPrinted(_ texture: Texture) {
+        for paper in Paper.all + Paper.dark {
+            let look = CoverView.look(after: Look([Plate("Blue")], paper: paper.name, texture: texture), Plate(""))
+            #expect(look.texture != .photo && !Paper.named(look.paper).isDark && look.plates.map(\.ink) == ["Blue", "Hot Pink"])
+        }
+    }
+
     @Test("The name fits every window", arguments: [1.0, 1.43, 1.8, 2.6])
     func fits(_ shape: Double) throws {
         for layer in Wordmark.layers(shape: shape, long: 400) {

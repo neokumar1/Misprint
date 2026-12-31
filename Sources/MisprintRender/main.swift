@@ -26,10 +26,15 @@ func save(_ image: CGImage, _ url: URL) {
     guard CGImageDestinationFinalize(file) else { fatalError("Can't write \(url.path)") }
 }
 
+func explain() -> Never {
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>")
+    exit(1)
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "print" where arguments.count >= 8:
-    guard let texture = Texture(rawValue: arguments[3]), let coarseness = Double(arguments[4]), let format = Format(rawValue: arguments[6]), let long = Int(arguments[7]) else { fallthrough }
+    guard let texture = Texture(rawValue: arguments[3]), let coarseness = Double(arguments[4]), let format = Format(rawValue: arguments[6]), let long = Int(arguments[7]) else { explain() }
     let press = try Press(), photo = try Photo(URL(filePath: arguments[1])), paper = arguments[5]
     var plates = arguments.dropFirst(8).map { text in
         let parts = text.split(separator: ":")
@@ -126,7 +131,5 @@ case "time" where arguments.count == 2:
         print("Print \(look.name), \(long) pixels".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", times[30] * 1000, times[59] * 1000))
     }
     _ = try time("Save a picture of 3840 pixels") { try Export.png(press.picture(press.split(loaded, for: NamedLook.included[0].look), NamedLook.included[0].look, on: Sheet(photo: photo.aspect), long: 3840)) }
-default:
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>")
-    exit(1)
+default: explain()
 }

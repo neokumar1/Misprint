@@ -101,8 +101,8 @@ struct StudioCommands: Commands {
             Menu("Save") { SaveButtons(studio: studio) }.disabled(!hasPrint || studio.isSaving)
         }
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { studio.undo.undo() }.keyboardShortcut("z").disabled(!hasPrint)
-            Button("Redo") { studio.undo.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!hasPrint)
+            Button("Undo") { inText(Selector(("undo:"))) { studio.undo.undo() } }.keyboardShortcut("z").disabled(!hasPrint)
+            Button("Redo") { inText(Selector(("redo:"))) { studio.undo.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!hasPrint)
         }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { NSApp.sendAction(#selector(NSText.cut), to: nil, from: nil) }.keyboardShortcut("x")

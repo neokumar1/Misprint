@@ -15,7 +15,7 @@ struct CoverView: View {
             if let press = studio.press {
                 ZStack {
                     if let stencils {
-                        let look = look, sheet = Sheet(photo: stencils.aspect, hasBorder: false)
+                        let look = Self.look(after: studio.look, plate), sheet = Sheet(photo: stencils.aspect, hasBorder: false)
                         PrintView(press: press, impression: Impression(stencils: stencils, look: look, sheet: sheet), label: "Misprint, printed in \(look.plates[0].ink) and \(look.plates[1].ink)") { touch($0) }
                             .overlay { if isMoving { RegisterMark(plate: look.plates[1], sheet: sheet) } }
                     }
@@ -28,12 +28,12 @@ struct CoverView: View {
         .overlay(alignment: .bottom) { OpenBar(studio: studio).padding(.bottom, 28).environment(\.colorScheme, .light) }
     }
 
-    /// The app wears the inks that are loaded, its own name included.
-    private var look: Look {
-        let inks = studio.look.plates.map(\.ink), first = inks.first ?? "Blue", second = inks.dropFirst().first ?? (first == "Hot Pink" ? "Blue" : "Hot Pink")
+    /// The app wears the inks that are loaded, its own name included. It's always a print on light paper, even if the last thing was a plain photo on black.
+    static func look(after last: Look, _ plate: Plate) -> Look {
+        let inks = last.plates.map(\.ink), first = inks.first ?? "Blue", second = inks.dropFirst().first ?? (first == "Hot Pink" ? "Blue" : "Hot Pink")
         var plate = plate
         plate.ink = second
-        return Look([Plate(first), plate], paper: studio.look.paper, texture: studio.look.texture, coarseness: 0.45, hasBorder: false)
+        return Look([Plate(first), plate], paper: Paper.named(last.paper).isDark ? "White" : last.paper, texture: last.texture == .photo ? .grain : last.texture, coarseness: 0.45, hasBorder: false)
     }
 
     private func touch(_ touch: Touch) -> Bool {
@@ -72,7 +72,8 @@ private struct OpenBar: View {
 enum Wordmark {
     static let lines = ["Mis", "print"]
 
-    static func layers(shape: Double, long: Int = 1800) -> [CGContext] {
+    /// Large enough for the grain, and small enough to draw between two frames while the window is resized.
+    static func layers(shape: Double, long: Int = 1100) -> [CGContext] {
         let width = shape >= 1 ? long : Int(Double(long) * shape), height = shape >= 1 ? Int(Double(long) / shape) : long
         return [false, true].map { fades in
             let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.linearGray)!, bitmapInfo: CGImageAlphaInfo.none.rawValue)!

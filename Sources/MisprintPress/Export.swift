@@ -108,17 +108,29 @@ public enum Export {
         guard writer.status == .completed else { throw writer.error ?? Problem.failed }
     }
 
-    /// Makes a file and returns where it is. It's in the temporary folder until someone moves it.
+    /// Where files are made, each in a folder of its own.
+    static let folder = URL.temporaryDirectory.appending(path: "Misprint prints")
+
+    /// Deletes files that were dragged into another app last time. That app has its own copy by now.
+    public static func removeLeftovers() { try? FileManager.default.removeItem(at: folder) }
+
+    /// Makes a file and returns where it is. It stays there until someone moves it.
     public static func file(_ kind: Kind, _ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int, named name: String) async throws -> URL {
-        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let folder = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appending(path: name).appendingPathExtension(for: kind.type)
-        switch kind {
-        case .picture: try png(press.picture(stencils, look, on: sheet, caption: caption, long: long)).write(to: url)
-        case .gif: try gif((0..<Loop.frameCount).map { try press.picture(stencils, look, on: sheet, caption: caption, long: long, frame: Loop.frame($0)) }).write(to: url)
-        case .video: try await video(press, stencils, look, on: sheet, caption: caption, long: long, to: url)
+        do {
+            switch kind {
+            case .picture: try png(press.picture(stencils, look, on: sheet, caption: caption, long: long)).write(to: url)
+            case .gif: try gif((0..<Loop.frameCount).map { try press.picture(stencils, look, on: sheet, caption: caption, long: long, frame: Loop.frame($0)) }).write(to: url)
+            case .video: try await video(press, stencils, look, on: sheet, caption: caption, long: long, to: url)
+            }
+            return url
+        } catch {
+            // Half a video would only fill up the disk.
+            try? FileManager.default.removeItem(at: folder)
+            throw error
         }
-        return url
     }
 }
 

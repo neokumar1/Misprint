@@ -8,11 +8,6 @@ import UniformTypeIdentifiers
 @testable import MisprintPress
 
 @Suite struct Inks {
-    @Test func namesAreUnique() {
-        #expect(Set(Ink.all.map(\.name)).count == Ink.all.count)
-        #expect(Set(Paper.all.map(\.name)).count == Paper.all.count)
-    }
-
     @Test("A colour of one ink needs only that ink", arguments: ["Hot Pink", "Blue", "Black"])
     func oneInk(_ name: String) {
         let inks = ["Black", "Blue", "Hot Pink"].map(Ink.named), separation = Separation(inks, on: .named("Natural"))

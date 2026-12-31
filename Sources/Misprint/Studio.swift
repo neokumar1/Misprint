@@ -33,7 +33,9 @@ final class Studio {
     var problem: String?
     /// A short message that goes away by itself, and the file it's about.
     private(set) var notice: Notice?
-    private(set) var isSaving = false
+    /// How many files are being made. The app waits for them before it quits.
+    private var jobs = 0
+    var isSaving: Bool { jobs > 0 }
     private(set) var savedLooks: [NamedLook]
     var isChoosingFile = false
     var isChoosingPhoto = false
@@ -47,14 +49,15 @@ final class Studio {
     private(set) var frame: Int?
 
     @ObservationIgnored let undo = UndoManager()
+    /// A small copy of the photo. It's enough to pick inks, and it knows how the photo was taken.
     @ObservationIgnored private var photo: Photo?
     @ObservationIgnored private var loaded: Press.Loaded?
     @ObservationIgnored private var before: Settings?
-    @ObservationIgnored private var splitting: Task<Void, Never>?
+    @ObservationIgnored private var splitting: (task: Task<Void, Never>, recipe: [String])?
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var playing: Task<Void, Never>?
     @ObservationIgnored private var hiding: Task<Void, Never>?
-    /// A small copy of the photo for the pictures in the looks.
+    /// The small copy on the GPU, for the pictures in the looks.
     @ObservationIgnored private var small: Press.Loaded?
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -89,18 +92,19 @@ final class Studio {
 
     func open(_ data: Data) { open { try Photo(data) } }
 
-    private func open(_ read: @escaping @Sendable () throws -> Photo) {
+    /// Whatever is opened last stays, however long the others take.
+    func open(_ read: @escaping @Sendable () async throws -> Photo) {
         guard let press else { return }
         opening?.cancel()
         isOpening = true
         let settings = settings
         opening = Task {
             let result = await Task.detached { () -> Result<(Photo, Press.Loaded, Press.Loaded, [Ink]?), any Error> in
-                Result {
-                    let photo = try read()
-                    let inks = settings.look.picksInks && settings.look.texture != .photo ? photo.inks(count: settings.look.plates.count, on: .named(settings.look.paper)) : nil
-                    return (photo, try press.load(photo), try press.load(photo.small(480)), inks)
-                }
+                do {
+                    let photo = try await read(), small = try photo.small(480)
+                    let inks = settings.look.picksInks && settings.look.texture != .photo ? small.inks(count: settings.look.plates.count, on: .named(settings.look.paper)) : nil
+                    return .success((small, try press.load(photo), try press.load(small), inks))
+                } catch { return .failure(error) }
             }.value
             guard !Task.isCancelled else { return }
             isOpening = false
@@ -164,19 +168,25 @@ final class Studio {
             pointedAt = nil
             if isPlaying { stop() }
         } else if let picked, picked >= look.plates.count { self.picked = look.plates.count - 1 }
+        if let pointedAt, pointedAt >= look.plates.count { self.pointedAt = nil }
         guard let shown = proof?.settings else { return }
-        let isSplit = isPlain ? shown.look.texture == .photo : shown.look.texture != .photo && shown.look.plates.map(\.ink) == look.plates.map(\.ink) && shown.look.paper == look.paper
-        if isSplit, splitting == nil { proof?.settings = settings } else { split() }
+        if let splitting {
+            // It takes the newest settings when it's done. Starting over with every step of a drag would never get there.
+            if splitting.recipe != Self.recipe(look) { split() }
+        } else if Self.recipe(shown.look) == Self.recipe(look) { proof?.settings = settings } else { split() }
     }
+
+    /// What a photo has to be split for: the inks and the paper, or nothing if it stays as it is.
+    private static func recipe(_ look: Look) -> [String] { look.texture == .photo ? [] : look.plates.map(\.ink) + [look.paper] }
 
     private func save() { defaults.set(try? JSONEncoder().encode(settings), forKey: "settings") }
 
     /// Splits the photo into the current inks. Until that's done, the last proof stays on screen.
     private func split() {
         guard let press, let loaded, let photo else { return }
-        splitting?.cancel()
+        splitting?.task.cancel()
         let look = look
-        splitting = Task {
+        splitting = (Task {
             let result = await Task.detached { Result { try press.split(loaded, for: look) } }.value
             guard !Task.isCancelled else { return }
             splitting = nil
@@ -184,7 +194,7 @@ final class Studio {
             case .success(let stencils): proof = Proof(stencils: stencils, settings: settings, shot: photo.shot)
             case .failure(let error): problem = error.localizedDescription
             }
-        }
+        }, Self.recipe(look))
     }
 
     // MARK: Texture and details
@@ -299,11 +309,20 @@ final class Studio {
         }
     }
 
+    /// Does something with a file in the background, and says so if it doesn't work.
+    func work(_ job: @escaping () async throws -> Void) {
+        jobs += 1
+        Task {
+            do { try await job() } catch { problem = error.localizedDescription }
+            jobs -= 1
+        }
+    }
+
     /// Makes a file in the background, while the window stays usable.
     func export(_ kind: Export.Kind, long: Int? = nil) async throws -> URL? {
         guard let press, let proof else { return nil }
-        isSaving = true
-        defer { isSaving = false }
+        jobs += 1
+        defer { jobs -= 1 }
         let long = long ?? Export.long(kind, proof.settings.format)
         return try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, caption: proof.caption, long: long, named: "Misprint") }.value
     }

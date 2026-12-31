@@ -58,7 +58,7 @@ private struct PaperView: View {
             let sheet = proof.sheet
             PrintView(press: press, impression: Impression(stencils: proof.stencils, look: proof.settings.look, sheet: sheet, frame: studio.frame.map(Loop.frame) ?? .still,
                                                            highlight: studio.isMoving ? nil : studio.pointedAt.map { Highlight(plate: $0, fade: 0.8) }, caption: proof.caption),
-                      label: label(proof)) { studio.touch($0, on: sheet) }
+                      label: label(proof)) { studio.touch($0) }
                 .overlay { if let picked = studio.picked, studio.isMoving, studio.look.plates.indices.contains(picked) { RegisterMark(plate: studio.look.plates[picked], sheet: sheet) } }
                 .overlay {
                     // Otherwise black paper has no edge on a dark table.

@@ -39,7 +39,7 @@ public struct Photo: Sendable {
         try self.init(image, longest: Self.longest, shot: Shot(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any] ?? [:]))
     }
 
-    public func small(_ longest: Int) throws -> Photo { try Photo(image, longest: longest) }
+    public func small(_ longest: Int) throws -> Photo { try Photo(image, longest: longest, shot: shot) }
 
     public init(_ image: CGImage) throws { try self.init(image, longest: Self.longest) }
 

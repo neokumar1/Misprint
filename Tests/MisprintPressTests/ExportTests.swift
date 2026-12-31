@@ -21,6 +21,21 @@ import Testing
         #expect((after[kCGImagePropertyProfileName] as? String)?.contains("sRGB") == true)
     }
 
+    @Test func aFailedFileLeavesNothingBehind() async throws {
+        /// Other tests make files at the same time, and theirs are only empty for a moment.
+        func empty() -> Set<String> {
+            Set(((try? FileManager.default.contentsOfDirectory(atPath: Export.folder.path)) ?? []).filter { (try? FileManager.default.contentsOfDirectory(atPath: Export.folder.appending(path: $0).path))?.isEmpty == true })
+        }
+        let before = empty()
+        await #expect(throws: (any Error).self) { try await Export.file(.picture, press, flat([0.5, 0.6]), look, on: sheet, long: 100, named: "missing/Test") }
+        var left = empty().subtracting(before)
+        for _ in 0..<100 where !left.isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+            left.formIntersection(empty())
+        }
+        #expect(left.isEmpty)
+    }
+
     @Test func gifsRepeatForever() async throws {
         let source = try await CGImageSourceCreateWithURL(make(.gif, long: 300) as CFURL, nil)!
         #expect(CGImageSourceGetCount(source) == Loop.frameCount)
