@@ -145,10 +145,13 @@ extension Studio {
         case .rightArrow?: step(1, 0)
         case .upArrow?: step(0, -1)
         case .downArrow?: step(0, 1)
+        case .delete?:
+            guard picked != nil else { return false }
+            putBack()
         default:
             if characters == " " {
                 togglePlaying()
-            } else if characters == "\u{1B}", !isSample {
+            } else if characters == "\u{1B}" || characters == "0", !isSample {
                 picked = nil
             } else if characters == "+" || characters == "=" || characters == "-" {
                 change { $0.crop.zoom = min(max($0.crop.zoom * (characters == "-" ? 1 / 1.1 : 1.1), Crop.zooms.lowerBound), Crop.zooms.upperBound) }
