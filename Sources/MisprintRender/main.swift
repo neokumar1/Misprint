@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 //       Prints a photo. Without inks, Misprint picks three.
 //   MisprintRender details <photo> <folder>
 //       Prints a photo with its camera details in every size.
+//   MisprintRender pictures <folder>
+//       Makes the prints for the README, from a drawing.
 //   MisprintRender icon <folder.iconset>
 //       Draws the app's icon in every size. Then: iconutil -c icns <folder.iconset> -o Support/Misprint.icns
 //   MisprintRender time <photo>
@@ -65,6 +67,37 @@ case "details" where arguments.count == 3:
             save(try press.picture(stencils, look, on: sheet, caption: caption, long: 1350), folder.appending(path: "\(style)-\(texture)-\(paper)-\(format).png"))
         }
     }
+case "pictures" where arguments.count == 2:
+    let press = try Press(), photo = try Photo(stillLife()), loaded = try press.load(photo), folder = URL(filePath: arguments[1])
+    save(photo.image, folder.appending(path: "photo.png"))
+    func jpeg(_ image: CGImage, _ name: String) {
+        let file = CGImageDestinationCreateWithURL(folder.appending(path: name) as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(file, image, [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
+        guard CGImageDestinationFinalize(file) else { fatalError("Can't write \(name)") }
+    }
+    let plates = [Plate("Blue"), Plate("Hot Pink", x: 0.006, y: 0.004), Plate("Yellow", x: -0.004, y: 0.003)]
+    for texture in [Texture.grain, .dots, .dither] {
+        let look = Look(plates, texture: texture, coarseness: 0.6)
+        jpeg(try press.picture(press.split(loaded, for: look), look, on: Sheet(photo: photo.aspect), long: 900), "\(texture).jpg")
+    }
+    // One ink is dragged away and comes back.
+    let look = Look(plates, coarseness: 0.75), stencils = try press.split(loaded, for: look), count = 24
+    try Export.gif((0..<count).map { number in
+        let away = (1 - cos(Double(number) / Double(count) * 2 * .pi)) / 2
+        var moved = look
+        moved.plates[1].move(x: away * 0.11, y: away * 0.06)
+        return try press.picture(stencils, moved, on: Sheet(photo: photo.aspect), long: 640)
+    }).write(to: folder.appending(path: "drag.gif"))
+    // Made-up details, because nobody took this photo.
+    var shot = Shot()
+    (shot.camera, shot.iso, shot.focalLength, shot.aperture, shot.time) = ("Any Camera", "ISO 100", "50 mm", "f/2.8", "1/125 s")
+    for (style, texture, paper) in [(Details.Style.line, Texture.photo, "White"), (.card, .photo, "Black")] {
+        var details = Details(style: style), look = look
+        (details.photographer, details.place) = ("Your Name", "Your Town")
+        (look.texture, look.paper) = (texture, paper)
+        let caption = Caption(details, for: shot)
+        jpeg(try press.picture(press.split(loaded, for: look), look, on: Sheet(photo: photo.aspect, caption: caption), caption: caption, long: 1100), "details-\(style).jpg")
+    }
 case "icon" where arguments.count == 2:
     // A folder that iconutil turns into the .icns file.
     let press = try Press(), folder = URL(filePath: arguments[1])
@@ -94,6 +127,6 @@ case "time" where arguments.count == 2:
     }
     _ = try time("Save a picture of 3840 pixels") { try Export.png(press.picture(press.split(loaded, for: NamedLook.included[0].look), NamedLook.included[0].look, on: Sheet(photo: photo.aspect), long: 3840)) }
 default:
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender icon <folder.iconset>")
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>")
     exit(1)
 }

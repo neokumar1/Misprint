@@ -243,3 +243,15 @@ import UniformTypeIdentifiers
         #expect(throws: Photo.Problem.self) { try Photo(URL(filePath: "/nowhere.png")) }
     }
 }
+
+@Suite struct Names {
+    /// Looks and settings are saved by name, so a name that's gone or there twice would change someone's print.
+    @Test func areThereOnce() {
+        let inks = Ink.all.map(\.name), papers = (Paper.all + Paper.dark).map(\.name), looks = NamedLook.included.map(\.name)
+        #expect(Set(inks).count == inks.count && Set(papers).count == papers.count && Set(looks).count == looks.count)
+        for look in NamedLook.included.map(\.look) {
+            #expect(look.plates.allSatisfy { inks.contains($0.ink) } && papers.contains(look.paper) && Look.inkCount.contains(look.plates.count) && !look.picksInks)
+            #expect(!Paper.named(look.paper).isDark || look.texture == .photo)
+        }
+    }
+}

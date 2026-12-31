@@ -1,5 +1,5 @@
 // Opens the finished app the way people do, and checks that its window comes up, stays, and quits without a crash.
-// It uses an empty folder, never your own days:
+// It opens the empty window and changes nothing:
 //
 //     scripts/swift.sh scripts/check-app.swift build/Misprint.app
 import AppKit
@@ -9,7 +9,7 @@ guard CommandLine.arguments.count == 2, let bundle = Bundle(path: CommandLine.ar
     print("Usage: swift scripts/check-app.swift <Misprint.app>")
     exit(2)
 }
-let started = Date.now, days = URL.temporaryDirectory.appending(path: "Misprint check \(UUID().uuidString)")
+let started = Date.now
 
 func copies() -> [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated } }
 
@@ -40,9 +40,7 @@ guard copies().isEmpty else {
     print("✘ Quit the copy of Misprint that's running first.")
     exit(1)
 }
-let configuration = NSWorkspace.OpenConfiguration()
-configuration.environment = ["INKPATH_DAYS": days.path]
-NSWorkspace.shared.openApplication(at: bundle.bundleURL, configuration: configuration) { _, error in
+NSWorkspace.shared.openApplication(at: bundle.bundleURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
     if let error { print("macOS says: \(error.localizedDescription)") }
 }
 let app = wait(for: "Misprint starts") { copies().first }
@@ -55,7 +53,6 @@ _ = wait(for: "Misprint quits", limit: 15) { copies().isEmpty ? true : nil }
 
 // macOS takes a while to write them.
 RunLoop.main.run(until: .now + 5)
-try? FileManager.default.removeItem(at: days)
 let reports = (try? FileManager.default.contentsOfDirectory(at: .libraryDirectory.appending(path: "Logs/DiagnosticReports"), includingPropertiesForKeys: [.creationDateKey])) ?? []
 let crashes = reports.filter { $0.lastPathComponent.hasPrefix("Misprint-") && ((try? $0.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast) > started }
 guard crashes.isEmpty else { fail("Misprint crashed: \(crashes.map(\.lastPathComponent).joined(separator: ", "))") }
