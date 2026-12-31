@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 //
 //   MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
 //       Prints a photo. Without inks, Misprint picks three.
+//   MisprintRender icon <folder.iconset>
+//       Draws the app's icon in every size. Then: iconutil -c icns <folder.iconset> -o Support/Misprint.icns
 //   MisprintRender time <photo>
 //       Measures every step from the file to the print.
 //   MisprintRender looks <photo> <folder>
@@ -44,6 +46,13 @@ case "looks" where arguments.count == 3:
         try? FileManager.default.removeItem(at: place)
         try FileManager.default.moveItem(at: file, to: place)
     }
+case "icon" where arguments.count == 2:
+    // A folder that iconutil turns into the .icns file.
+    let press = try Press(), folder = URL(filePath: arguments[1])
+    for size in [16, 32, 128, 256, 512] {
+        save(try icon(press, pixels: size), folder.appending(path: "icon_\(size)x\(size).png"))
+        save(try icon(press, pixels: size * 2), folder.appending(path: "icon_\(size)x\(size)@2x.png"))
+    }
 case "time" where arguments.count == 2:
     func time<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
         let started = ContinuousClock.now, result = try work()
@@ -62,6 +71,6 @@ case "time" where arguments.count == 2:
     }
     _ = try time("Save a picture of 3840 pixels") { try Export.png(press.picture(press.split(loaded, for: NamedLook.included[0].look), NamedLook.included[0].look, on: Sheet(photo: photo.aspect), long: 3840)) }
 default:
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>")
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender icon <folder.iconset>")
     exit(1)
 }
