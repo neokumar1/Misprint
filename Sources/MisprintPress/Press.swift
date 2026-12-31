@@ -141,6 +141,14 @@ public final class Press: Sendable {
         return commands.gpuEndTime - commands.gpuStartTime
     }
 
+    /// For measuring: how long the GPU works on one print.
+    public func printingTime(_ stencils: Stencils, _ look: Look, on sheet: Sheet, long: Int) throws -> TimeInterval {
+        let (width, height) = sheet.pixels(long: long), layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
+        layout.usage = .renderTarget
+        guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
+        return try print(stencils, look, on: sheet, into: texture)
+    }
+
     /// The finished print as a picture.
     public func picture(_ stencils: Stencils, _ look: Look, on sheet: Sheet, long: Int, frame: Loop.Frame = .still) throws -> CGImage {
         let (width, height) = sheet.pixels(long: long), rowBytes = width * 4

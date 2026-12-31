@@ -41,14 +41,14 @@ extension Studio {
 
     // MARK: Ways out
 
-    func copy() {
+    func copy(to pasteboard: NSPasteboard = .general) {
         Task {
             do {
                 guard let file = try await export(.picture) else { return }
                 let data = try Data(contentsOf: file)
                 try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setData(data, forType: .png)
+                pasteboard.clearContents()
+                pasteboard.setData(data, forType: .png)
                 show("Copied")
             } catch { problem = error.localizedDescription }
         }
@@ -68,14 +68,10 @@ extension Studio {
         }
     }
 
-    /// The old file is only gone once the new one is in its place.
+    /// The old file is only gone once the new one is complete, on any disk.
     static func move(_ file: URL, to place: URL) throws {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        if FileManager.default.fileExists(atPath: place.path) {
-            _ = try FileManager.default.replaceItemAt(place, withItemAt: file)
-        } else {
-            try FileManager.default.moveItem(at: file, to: place)
-        }
+        try Data(contentsOf: file, options: .mappedIfSafe).write(to: place, options: .atomic)
     }
 
     /// The print as a file for another app. It's only made once it's dropped there.

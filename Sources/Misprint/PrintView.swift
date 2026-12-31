@@ -36,6 +36,8 @@ struct PrintView: NSViewRepresentable {
         view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         view.isPaused = true
         view.enableSetNeedsDisplay = true
+        // The print and its frame change in the same moment. Otherwise the old print is stretched into a new shape first.
+        view.presentsWithTransaction = true
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.image)
         return view
@@ -64,8 +66,9 @@ struct PrintView: NSViewRepresentable {
         override func draw(_ dirtyRect: NSRect) {
             guard let press, let impression, let target = currentRenderPassDescriptor, let drawable = currentDrawable, let commands = press.commands() else { return }
             press.print(impression.stencils, impression.look, on: impression.sheet, frame: impression.frame, highlight: impression.highlight, into: target, commands)
-            commands.present(drawable)
             commands.commit()
+            commands.waitUntilScheduled()
+            drawable.present()
         }
 
         override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }

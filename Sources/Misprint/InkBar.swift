@@ -60,6 +60,7 @@ private struct InkStrip: View {
                 }
             }
             .clipShape(.rect(cornerRadius: 4))
+            .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.3), lineWidth: 1).allowsHitTesting(false) }
             if inks.count < Look.inkCount.upperBound {
                 Button("Add an ink", systemImage: "plus") { studio.addInk() }
                     .labelStyle(.iconOnly)

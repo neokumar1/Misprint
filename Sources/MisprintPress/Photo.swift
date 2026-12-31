@@ -28,8 +28,9 @@ public struct Photo: Sendable {
 
     private init(_ source: CGImageSource) throws {
         guard CGImageSourceGetCount(source) > 0 else { throw Problem.unreadable }
+        // Asking for the pixels right away (ShouldCacheImmediately) takes six times as long for a large HEIC.
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                       kCGImageSourceThumbnailMaxPixelSize: Self.longest, kCGImageSourceShouldCacheImmediately: true] as [CFString: Any]
+                       kCGImageSourceThumbnailMaxPixelSize: Self.longest] as [CFString: Any]
         // A file that was cut off gives the part that's there, as in Preview. macOS 27.2 calls such files complete, so there's no telling.
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), options as CFDictionary) else { throw Problem.unreadable }
         try self.init(image)

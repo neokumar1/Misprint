@@ -146,7 +146,7 @@ public struct NamedLook: Codable, Hashable, Sendable, Identifiable {
         NamedLook("Parcel", Look([Plate("Black"), Plate("White", x: 0.004, y: 0.003)], paper: "Kraft", coarseness: 0.4)),
         NamedLook("1984", Look([Plate("Black")], paper: "White", texture: .dither, coarseness: 0.45)),
         NamedLook("Night Bus", Look([Plate("Navy"), Plate("Coral", x: 0.012, y: 0.004)], paper: "Blush", coarseness: 0.5)),
-        NamedLook("Arcade", Look([Plate("Indigo"), Plate("Hot Pink", x: 0.006), Plate("Aqua", x: -0.006)], paper: "White", texture: .dither, coarseness: 0.6)),
+        NamedLook("Arcade", Look([Plate("Purple"), Plate("Hot Pink", x: 0.006), Plate("Aqua", x: -0.006)], paper: "White", texture: .dither, coarseness: 0.6)),
         NamedLook("Orchard", Look([Plate("Green"), Plate("Scarlet", x: 0.006, y: 0.005), Plate("Sunflower", x: -0.004)], paper: "Natural", texture: .grain, coarseness: 0.3)),
         NamedLook("Violet Hour", Look([Plate("Purple"), Plate("Orange", x: -0.008, y: 0.006)], paper: "Lemon", texture: .dots, coarseness: 0.3)),
     ]

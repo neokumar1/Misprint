@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 //
 //   MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
 //       Prints a photo. Without inks, Misprint picks three.
+//   MisprintRender time <photo>
+//       Measures every step from the file to the print.
 //   MisprintRender looks <photo> <folder>
 //       Prints a photo in every look that comes with Misprint, and saves the first one as a video and a GIF.
 
@@ -42,7 +44,24 @@ case "looks" where arguments.count == 3:
         try? FileManager.default.removeItem(at: place)
         try FileManager.default.moveItem(at: file, to: place)
     }
+case "time" where arguments.count == 2:
+    func time<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
+        let started = ContinuousClock.now, result = try work()
+        print(name.padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.1f ms", (ContinuousClock.now - started) / .milliseconds(1)))
+        return result
+    }
+    let press = try time("Start the press") { try Press() }
+    let photo = try time("Read the photo") { try Photo(URL(filePath: arguments[1])) }
+    let small = try time("Make a small copy") { try photo.small(480) }
+    let loaded = try time("Give it to the GPU") { _ = try press.load(small); return try press.load(photo) }
+    for count in 2...4 { _ = time("Pick \(count) inks") { photo.inks(count: count, on: .named("Natural")) } }
+    for look in [NamedLook.included[0], .included[1], .included[6]] {
+        let stencils = try time("Split for \(look.name)") { try press.split(loaded, for: look.look) }, sheet = Sheet(photo: photo.aspect), long = Int(min(3200, 2000 * max(sheet.paper.width / sheet.paper.height, 1))) // What fits a 16-inch MacBook Pro.
+        let times = try (0..<60).map { _ in try press.printingTime(stencils, look.look, on: sheet, long: long) }.sorted()
+        print("Print \(look.name), \(long) pixels".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", times[30] * 1000, times[59] * 1000))
+    }
+    _ = try time("Save a picture of 3840 pixels") { try Export.png(press.picture(press.split(loaded, for: NamedLook.included[0].look), NamedLook.included[0].look, on: Sheet(photo: photo.aspect), long: 3840)) }
 default:
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>")
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>")
     exit(1)
 }

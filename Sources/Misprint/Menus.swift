@@ -14,10 +14,13 @@ struct StudioToolbar: ToolbarContent {
                     .help("Looks to start from, and your own")
                     .popover(isPresented: $isChoosingLook, arrowEdge: .bottom) { LookChooser(studio: studio) }
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .navigation) {
                 FormatPicker(studio: studio).pickerStyle(.menu).help("The shape of the sheet")
             }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
+            if studio.isSaving || studio.notice != nil {
+                ToolbarItem(placement: .principal) { NoticeView(studio: studio) }
+            }
+            ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
                 Image(systemName: "hand.draw")
                     .frame(width: 28, height: 28)
@@ -35,6 +38,26 @@ struct StudioToolbar: ToolbarContent {
                     .disabled(studio.isSaving)
             }
         }
+    }
+}
+
+/// Says that something worked, or that it's still being made. It's up here because it would cover the print anywhere else.
+private struct NoticeView: View {
+    let studio: Studio
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if studio.isSaving {
+                ProgressView().controlSize(.small)
+                Text("Printing…").font(.poster(12))
+            } else if let notice = studio.notice {
+                Text(notice.text).font(.poster(12))
+                if let file = notice.file {
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: { Text("Show in Finder").underline() }.buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
     }
 }
 

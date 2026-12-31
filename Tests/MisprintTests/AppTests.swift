@@ -134,6 +134,25 @@ private func open(_ studio: Studio) async throws {
 }
 
 @Suite struct FileTests {
+    @Test func copiesAndDragsAPicture() async throws {
+        let studio = makeStudio(), pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        studio.copy(to: pasteboard)
+        #expect(!studio.isSaving && studio.notice == nil, "Without a print there's nothing to copy")
+        try await open(studio)
+        studio.copy(to: pasteboard)
+        try await wait("It's copied") { studio.notice?.text == "Copied" }
+        let copied = try #require(NSImage(pasteboard: pasteboard)?.representations.first)
+        #expect(max(copied.pixelsWide, copied.pixelsHigh) == Export.long(.picture, .original))
+        let dragged: Int = try await withCheckedThrowingContinuation { done in
+            _ = studio.dragged().loadFileRepresentation(forTypeIdentifier: "public.png") { url, error in
+                if let url, let picture = NSImage(contentsOf: url)?.representations.first { done.resume(returning: max(picture.pixelsWide, picture.pixelsHigh)) }
+                else { done.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+            }
+        }
+        #expect(dragged == Export.long(.picture, .original))
+    }
+
     @Test func aNewFileTakesThePlaceOfTheOldOne() throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), place = folder.appending(path: "Print.png")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
