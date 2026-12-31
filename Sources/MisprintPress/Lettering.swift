@@ -102,7 +102,7 @@ extension Caption {
     }
 
     /// Red is the first colour and green the second.
-    private nonisolated(unsafe) static let colors = [[1, 0, 0, 1], [0, 1, 0, 1] as [CGFloat]].map { CGColor(colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!, components: $0)! }
+    private nonisolated(unsafe) static let colors = [[1, 0, 0, 1], [0, 1, 0, 1]].map { (parts: [CGFloat]) in CGColor(colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!, components: parts)! }
 
     /// Sets a line of type. If there isn't enough room it gets smaller, down to 60 percent, and after that the longest part is cut off.
     private func set(_ words: [Words], room: Double) -> (CTLine, width: Double) {

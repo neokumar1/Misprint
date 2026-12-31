@@ -14,7 +14,8 @@ struct Specks: Sendable {
 
     private init() {
         let size = Self.size, count = size * size, reach = 6
-        let bump = (-reach...reach).flatMap { y in (-reach...reach).map { x in Float(-(x * x + y * y)) / (2 * 1.9 * 1.9) } }.map { exp($0) }
+        var bump: [Float] = []
+        for y in -reach...reach { for x in -reach...reach { bump.append(exp(Float(-(x * x + y * y)) / (2 * 1.9 * 1.9))) } }
         var random = Generator(state: 7)
         var isOn = [Bool](repeating: false, count: count), crowd = [Float](repeating: 0, count: count), rank = [Int](repeating: 0, count: count)
 
