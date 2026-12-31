@@ -13,7 +13,11 @@ struct Job {
     var paper = SIMD4<Float>.zero
     var artOrigin = SIMD2<Float>.zero, artSize = SIMD2<Float>.one, photoOrigin = SIMD2<Float>.zero, photoSize = SIMD2<Float>.one
     var clouds: Float = 0, dotSize: Float = 0.01, pixel: Float = 0.001, seed: Float = 0
-    var count: UInt32 = 0, pattern: UInt32 = 0, hasBorder: UInt32 = 0, unused: UInt32 = 0
+    var count: UInt32 = 0, pattern: UInt32 = 0, hasBorder: UInt32 = 0
+    /// 0 for no words, 1 for a line, 2 for a card.
+    var words: UInt32 = 0
+    /// Left, top, width and height of the words, and their two colours. The first one also carries the corners of the card.
+    var place = SIMD4<Float>.zero, first = SIMD4<Float>.zero, second = SIMD4<Float>.zero
     var plates = (Plate(), Plate(), Plate(), Plate())
 
     /// Screens at these angles don't fall into stripes with each other.
@@ -21,7 +25,7 @@ struct Job {
     /// Each ink starts its pattern somewhere else, so inks mix instead of always landing on each other.
     private static let starts: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(3, 5), SIMD2(6, 2), SIMD2(1, 7)]
 
-    init(_ look: Look, on sheet: Sheet, pixel: Double, frame: Loop.Frame = .still, highlight: Highlight? = nil) {
+    init(_ look: Look, on sheet: Sheet, pixel: Double, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Label? = nil) {
         func pair(_ point: CGPoint) -> SIMD2<Float> { SIMD2(Float(point.x), Float(point.y)) }
         func pair(_ size: CGSize) -> SIMD2<Float> { SIMD2(Float(size.width), Float(size.height)) }
         let stock = Paper.named(look.paper)
@@ -34,7 +38,12 @@ struct Job {
         seed = frame.seed
         count = UInt32(min(look.plates.count, Look.inkCount.upperBound))
         pattern = UInt32(Texture.allCases.firstIndex(of: look.texture)!)
-        hasBorder = look.hasBorder ? 1 : 0
+        hasBorder = sheet.art == CGRect(origin: .zero, size: sheet.paper) ? 0 : 1
+        if let label {
+            words = label.request.caption.isCard ? 2 : 1
+            place = SIMD4(lowHalf: pair(label.place.origin), highHalf: pair(label.place.size))
+            (first, second) = (SIMD4(label.first, Float(label.corner)), SIMD4(label.second, 0))
+        }
 
         let plates = look.plates.prefix(Look.inkCount.upperBound).enumerated().map { index, plate in
             let ink = Ink.named(plate.ink), wobble = frame.wobbles[index]

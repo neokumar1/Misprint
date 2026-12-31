@@ -3,7 +3,7 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Turns a print into files. They're made from new pixels only, so nothing about the photo comes along, such as where it was taken.
+/// Turns a print into files. They're made from new pixels only, so the photo's hidden data stays behind, such as where it was taken.
 public enum Export {
     public enum Kind: String, CaseIterable, Sendable {
         case picture, video, gif
@@ -66,13 +66,14 @@ public enum Export {
     static let rounds = 6, holds = 2
     public static let framesPerSecond = Loop.framesPerSecond * holds
 
-    public static func video(_ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, long: Int, to url: URL) async throws {
+    public static func video(_ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int, to url: URL) async throws {
         let (width, height) = sheet.pixels(long: long)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         // Grain is hard to compress, so it gets more than a film of this size would.
+        // The usual curve for videos (709) would make Apple's players show the print lighter than it is.
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Int(Double(width * height * framesPerSecond) * 0.6), AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
         ])
         input.expectsMediaDataInRealTime = false
@@ -86,11 +87,12 @@ public enum Export {
         guard writer.startWriting(), let pool = adaptor.pixelBufferPool else { throw writer.error ?? Problem.failed }
         writer.startSession(atSourceTime: .zero)
 
+        let label = press.label(caption, look, on: sheet, width: width)
         let buffers = try (0..<Loop.frameCount).map { number in
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
             guard let buffer = made else { throw Press.Problem.outOfMemory }
-            try press.print(stencils, look, on: sheet, frame: Loop.frame(number), into: buffer)
+            try press.print(stencils, look, on: sheet, frame: Loop.frame(number), label: label, into: buffer)
             return buffer
         }
         for number in 0..<Loop.frameCount * rounds * holds {
@@ -107,14 +109,14 @@ public enum Export {
     }
 
     /// Makes a file and returns where it is. It's in the temporary folder until someone moves it.
-    public static func file(_ kind: Kind, _ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, long: Int, named name: String) async throws -> URL {
+    public static func file(_ kind: Kind, _ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int, named name: String) async throws -> URL {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appending(path: name).appendingPathExtension(for: kind.type)
         switch kind {
-        case .picture: try png(press.picture(stencils, look, on: sheet, long: long)).write(to: url)
-        case .gif: try gif((0..<Loop.frameCount).map { try press.picture(stencils, look, on: sheet, long: long, frame: Loop.frame($0)) }).write(to: url)
-        case .video: try await video(press, stencils, look, on: sheet, long: long, to: url)
+        case .picture: try png(press.picture(stencils, look, on: sheet, caption: caption, long: long)).write(to: url)
+        case .gif: try gif((0..<Loop.frameCount).map { try press.picture(stencils, look, on: sheet, caption: caption, long: long, frame: Loop.frame($0)) }).write(to: url)
+        case .video: try await video(press, stencils, look, on: sheet, caption: caption, long: long, to: url)
         }
         return url
     }
@@ -122,11 +124,11 @@ public enum Export {
 
 private extension Press {
     /// Prints straight into a frame of a video.
-    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame, into buffer: CVPixelBuffer) throws {
+    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame, label: Label?, into buffer: CVPixelBuffer) throws {
         guard let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { throw Problem.outOfMemory }
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer), mipmapped: false)
         layout.usage = .renderTarget
         guard let texture = device.makeTexture(descriptor: layout, iosurface: surface, plane: 0) else { throw Problem.outOfMemory }
-        try print(stencils, look, on: sheet, frame: frame, into: texture)
+        try print(stencils, look, on: sheet, frame: frame, label: label, into: texture)
     }
 }

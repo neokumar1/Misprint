@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 //
 //   MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
 //       Prints a photo. Without inks, Misprint picks three.
+//   MisprintRender details <photo> <folder>
+//       Prints a photo with its camera details in every size.
 //   MisprintRender icon <folder.iconset>
 //       Draws the app's icon in every size. Then: iconutil -c icns <folder.iconset> -o Support/Misprint.icns
 //   MisprintRender time <photo>
@@ -46,6 +48,23 @@ case "looks" where arguments.count == 3:
         try? FileManager.default.removeItem(at: place)
         try FileManager.default.moveItem(at: file, to: place)
     }
+case "details" where arguments.count == 3:
+    let press = try Press(), photo = try Photo(URL(filePath: arguments[1])), loaded = try press.load(photo), folder = URL(filePath: arguments[2])
+    var shot = photo.shot
+    if !shot.isKnown {
+        // Most sample pictures don't say how they were taken.
+        (shot.camera, shot.iso, shot.focalLength, shot.correction, shot.aperture, shot.time, shot.date) = ("iPhone 17 Pro", "ISO 250", "24 mm", "0 ev", "f/1.78", "1/121 s", .now)
+    }
+    for (style, texture, paper) in [(Details.Style.line, Texture.photo, "White"), (.line, .photo, "Black"), (.line, .grain, "Natural"), (.card, .photo, "White"), (.card, .grain, "Natural")] {
+        var details = Details(style: style), look = NamedLook.included[0].look
+        (details.photographer, details.place) = ("Your Name", "Le Havre, France")
+        (look.texture, look.paper) = (texture, paper)
+        let caption = Caption(details, for: shot), stencils = try press.split(loaded, for: look)
+        for format in Format.allCases {
+            let sheet = Sheet(photo: photo.aspect, format: format, caption: caption)
+            save(try press.picture(stencils, look, on: sheet, caption: caption, long: 1350), folder.appending(path: "\(style)-\(texture)-\(paper)-\(format).png"))
+        }
+    }
 case "icon" where arguments.count == 2:
     // A folder that iconutil turns into the .icns file.
     let press = try Press(), folder = URL(filePath: arguments[1])
@@ -71,6 +90,6 @@ case "time" where arguments.count == 2:
     }
     _ = try time("Save a picture of 3840 pixels") { try Export.png(press.picture(press.split(loaded, for: NamedLook.included[0].look), NamedLook.included[0].look, on: Sheet(photo: photo.aspect), long: 3840)) }
 default:
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender icon <folder.iconset>")
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender icon <folder.iconset>")
     exit(1)
 }

@@ -75,5 +75,10 @@ public struct Paper: Hashable, Sendable, Identifiable {
         Paper(name: "Lemon", hex: 0xF3E6A9, grain: 0.042, clouds: 0.026), Paper(name: "Ice", hex: 0xCFE0EA, grain: 0.042, clouds: 0.026),
     ]
 
-    public static func named(_ name: String) -> Paper { all.first { $0.name == name } ?? all[1] }
+    /// Only for plain photos. See-through inks can't be seen on these.
+    public static let dark: [Paper] = [Paper(name: "Black", hex: 0x111110, grain: 0.030, clouds: 0.020), Paper(name: "Graphite", hex: 0x3B3A38, grain: 0.040, clouds: 0.026)]
+
+    public var isDark: Bool { Self.dark.contains(self) }
+
+    public static func named(_ name: String) -> Paper { (all + dark).first { $0.name == name } ?? all[1] }
 }

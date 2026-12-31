@@ -20,7 +20,11 @@ struct Job {
     float dotSize;      // of one speck, dot or square; the long side of the paper is 1
     float pixel;        // size of one pixel in the same unit
     float seed;
-    uint count, pattern, hasBorder, unused;
+    uint count, pattern, hasBorder;
+    uint words;         // 0 for none, 1 for a line, 2 for a card
+    float4 place;       // of the words: left, top, width, height
+    float4 first;       // colour, corners of the card
+    float4 second;      // colour
     Plate plates[4];
 };
 
@@ -197,18 +201,69 @@ static float dither(thread const Print &print, int i, float2 p) {
     return mix(covered, amount(print, i, p, job.pixel, 0), smoothstep(0.7, 1.6, job.pixel / job.dotSize));
 }
 
+/// The photo as it is. Alpha says where there is one.
+static float4 plain(thread const Print &print, float2 p, float area) {
+    constant Job &job = print.job;
+    float2 share = (p - job.artOrigin) / job.artSize;
+    if (job.hasBorder != 0 && (any(share < 0) || any(share > 1))) return 0;
+    float texels = float(print.amounts.get_width()) * job.photoSize.x / job.artSize.x;
+    // A little sharper than the smaller versions alone would be.
+    float4 stored = print.amounts.sample(smoothly, job.photoOrigin + share * job.photoSize, level(max(log2(max(area * texels, 1.0)) - 0.4, 0.0)));
+    return stored.a > 0 ? float4(toLinear(min(stored.rgb / stored.a, 1.0)), stored.a) : 0;
+}
+
+/// What's behind a card, as through frosted glass. It's never so bright that the words on it can't be read.
+static float3 frosted(thread const Print &print, float2 p) {
+    constant Job &job = print.job;
+    float reach = max(job.first.a * 1.6, job.pixel);
+    float3 sum = 0;
+    for (int tap = 0; tap < 12; tap++) {
+        float angle = float(tap) * 2.39996;
+        float2 q = p + reach * sqrt((float(tap) + 0.5) / 12) * float2(cos(angle), sin(angle));
+        float3 color = job.paper.rgb;
+        if (job.pattern == 3) {
+            float4 photo = plain(print, q, reach);
+            color = mix(color, photo.rgb, photo.a);
+        } else {
+            for (int i = 0; i < int(job.count); i++) {
+                constant Plate &plate = job.plates[i];
+                color = mix(color, mix(color * plate.ink.rgb, plate.ink.rgb, plate.ink.a), amount(print, i, q - plate.offset, reach, 0) * plate.strength);
+            }
+        }
+        sum += color;
+    }
+    // Lifted a little, so there's a card on black, too.
+    float3 color = sum / 12 * 0.62 + 0.014;
+    return color * min(1.0, 0.10 / dot(color, float3(0.2126, 0.7152, 0.0722)));
+}
+
 fragment float4 press(Corner in [[stage_in]], constant Job &job [[buffer(0)]], constant float *levels [[buffer(1)]],
-                      texture2d<float> amounts [[texture(0)]], texture2d<float> specks [[texture(1)]]) {
+                      texture2d<float> amounts [[texture(0)]], texture2d<float> specks [[texture(1)]], texture2d<float> words [[texture(2)]]) {
     Print print = { amounts, specks, levels, job };
     float2 p = in.position.xy * job.pixel;
     // Fibres are finer than a pixel in a small picture, and there they'd only be noise.
     float fibres = (clouds(p * 1100) - 0.5) * job.paper.a * saturate(1.6 - job.pixel * 1100);
     float3 color = job.paper.rgb * (1 + fibres + (clouds(p * 21) - 0.5) * job.clouds);
-    for (int i = 0; i < int(job.count); i++) {
+    if (job.pattern == 3) {
+        float4 photo = plain(print, p, job.pixel);
+        color = mix(color, photo.rgb, photo.a);
+    }
+    for (int i = 0; i < int(job.count) && job.pattern != 3; i++) {
         constant Plate &plate = job.plates[i];
         float2 q = p - plate.offset;
         float covered = job.pattern == 0 ? grain(print, i, q) : job.pattern == 1 ? dots(print, i, q) : dither(print, i, q);
         color = mix(color, mix(color * plate.ink.rgb, plate.ink.rgb, plate.ink.a), covered * plate.strength);
+    }
+    float2 at = p - job.place.xy, size = job.place.zw;
+    if (job.words != 0 && all(at >= 0) && all(at < size)) {
+        if (job.words == 2) {
+            float corner = job.first.a;
+            float2 d = abs(at - size / 2) - size / 2 + corner;
+            float outside = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - corner;
+            color = mix(color, frosted(print, p), saturate(0.5 - outside / job.pixel));
+        }
+        float2 covered = words.sample(smoothly, at / size, level(0)).rg;
+        color = mix(mix(color, job.first.rgb, covered.r), job.second.rgb, covered.g);
     }
     return float4(color, 1);
 }

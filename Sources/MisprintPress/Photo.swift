@@ -11,10 +11,12 @@ public struct Photo: Sendable {
         public var errorDescription: String? { "Misprint can't open this. It may not be a picture, or the file is damaged." }
     }
 
-    /// The finest grain is about 1300 specks wide, so more than this wouldn't be visible.
-    static let longest = 3072
+    /// Enough for a plain photo in a saved picture, which is 3840 wide. The grain could do with less.
+    static let longest = 4096
 
     public let image: CGImage
+    /// How it was taken, if the file says so.
+    public let shot: Shot
 
     public init(_ url: URL) throws {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw Problem.unreadable }
@@ -32,19 +34,20 @@ public struct Photo: Sendable {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                        kCGImageSourceThumbnailMaxPixelSize: Self.longest] as [CFString: Any]
         // A file that was cut off gives the part that's there, as in Preview. macOS 27.2 calls such files complete, so there's no telling.
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), options as CFDictionary) else { throw Problem.unreadable }
-        try self.init(image)
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { throw Problem.unreadable }
+        try self.init(image, longest: Self.longest, shot: Shot(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any] ?? [:]))
     }
 
     public func small(_ longest: Int) throws -> Photo { try Photo(image, longest: longest) }
 
     public init(_ image: CGImage) throws { try self.init(image, longest: Self.longest) }
 
-    private init(_ image: CGImage, longest: Int) throws {
+    private init(_ image: CGImage, longest: Int, shot: Shot = Shot()) throws {
         let scale = min(Double(longest) / Double(max(image.width, image.height)), 1)
         guard let upright = Self.draw(image, width: max(Int(Double(image.width) * scale), 1), height: max(Int(Double(image.height) * scale), 1))?.makeImage()
         else { throw Problem.unreadable }
-        self.image = upright
+        (self.image, self.shot) = (upright, shot)
     }
 
     public var aspect: Double { Double(image.width) / Double(image.height) }

@@ -1,5 +1,6 @@
 import AVFoundation
 import ImageIO
+import simd
 import Testing
 @testable import MisprintPress
 
@@ -31,26 +32,20 @@ import Testing
         let asset = AVURLAsset(url: try await make(.video, long: 640)), track = try #require(await asset.loadTracks(withMediaType: .video).first)
         #expect(try await asset.load(.duration).seconds == 6)
         #expect(try await track.load(.naturalSize) == CGSize(width: 512, height: 640))
-        let reader = try AVAssetReader(asset: asset), output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        // Counted without decoding, because waiting for the decoder can take minutes on a busy Mac.
+        let reader = try AVAssetReader(asset: asset), output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         reader.add(output)
         reader.startReading()
-        var count = 0, average = 0.0
-        while let sample = output.copyNextSampleBuffer() {
-            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
-            count += 1
-            guard count == 1 else { continue } // Waiting for the pixels of all of them takes half a minute.
-            CVPixelBufferLockBaseAddress(buffer, .readOnly)
-            let bytes = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self), row = CVPixelBufferGetBytesPerRow(buffer)
-            var sum = 0
-            for y in 200..<400 { for x in 100..<400 { sum += Int(bytes[y * row + x * 4 + 1]) } }
-            average = Double(sum) / 60000 / 255
-            CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
-        }
+        var count = 0
+        while let sample = output.copyNextSampleBuffer() { count += CMSampleBufferGetNumSamples(sample) }
         #expect(count == 144)
         // The colours are those of the picture.
-        let (width, _, pixels) = try rgb(press.picture(flat([0.5, 0.6]), look, on: sheet, long: 640, frame: Loop.frame(0)))
-        var expected = 0.0
-        for y in 200..<400 { for x in 100..<400 { expected += Double(pixels[y * width + x].y) } }
-        #expect(abs(average - expected / 60000) < 0.02)
+        let film = rgb(try await AVAssetImageGenerator(asset: asset).image(at: .zero).image), still = rgb(try press.picture(flat([0.5, 0.6]), look, on: sheet, long: 640, frame: Loop.frame(0)))
+        func average(_ picture: (width: Int, height: Int, pixels: [SIMD3<Float>])) -> SIMD3<Float> {
+            var sum = SIMD3<Float>.zero
+            for y in 200..<400 { for x in 100..<400 { sum += picture.pixels[y * picture.width + x] } }
+            return sum / 60000
+        }
+        #expect(film.width == still.width && abs(average(film) - average(still)).max() < 0.02)
     }
 }

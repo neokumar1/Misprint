@@ -70,7 +70,7 @@ import UniformTypeIdentifiers
         #expect(simd_distance(averages(image, grid: 1)[0], expected) < 0.02) // The paper's clouds make up to 1.3%.
     }
 
-    @Test("Every texture covers as much paper as it should", arguments: Texture.allCases, [0.1, 0.3, 0.5, 0.75, 0.9])
+    @Test("Every texture covers as much paper as it should", arguments: [Texture.grain, .dots, .dither], [0.1, 0.3, 0.5, 0.75, 0.9])
     func coverage(_ texture: Texture, _ amount: Double) throws {
         let look = Look([Plate("Black")], paper: "White", texture: texture, hasBorder: false)
         let light = try averages(press.picture(flat([amount]), look, on: Sheet(photo: 1, hasBorder: false), long: 1600), grid: 1)[0]
@@ -78,7 +78,7 @@ import UniformTypeIdentifiers
         #expect(abs(Double((paper.y - light.y) / (paper.y - ink.y)) - amount) < 0.03)
     }
 
-    @Test("Dragging an ink leaves the others alone", arguments: Texture.allCases)
+    @Test("Dragging an ink leaves the others alone", arguments: [Texture.grain, .dots, .dither])
     func dragging(_ texture: Texture) throws {
         let photo = try press.load(Photo(picture(200, 200) { x, y in SIMD4(Float(x) / 200, Float(y) / 200, 0.5, 1) }))
         var look = Look([Plate("Navy"), Plate("Coral")], texture: texture)
@@ -109,7 +109,7 @@ import UniformTypeIdentifiers
         #expect(different < 3600)
     }
 
-    @Test("A print looks the same at every size", arguments: Texture.allCases)
+    @Test("A print looks the same at every size", arguments: [Texture.grain, .dots, .dither])
     func sizes(_ texture: Texture) throws {
         let photo = try press.load(Photo(picture(300, 200) { x, y in SIMD4(Float(x) / 300, 0.4, Float(y) / 200, 1) }))
         let look = Look([Plate("Blue", x: 0.01), Plate("Hot Pink"), Plate("Yellow")], texture: texture), stencils = try press.split(photo, for: look), sheet = Sheet(photo: 1.5)

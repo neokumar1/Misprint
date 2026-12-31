@@ -2,19 +2,22 @@ import Foundation
 
 public enum Texture: String, Codable, CaseIterable, Sendable {
     case grain, dots, dither
+    /// The photo as it is, without any inks.
+    case photo
 
     public var title: String {
         switch self {
         case .grain: "Grain"
         case .dots: "Dots"
         case .dither: "Dither"
+        case .photo: "Photo"
         }
     }
 
     /// How many specks, dots or squares fit along the long side of the paper, from the finest to the coarsest.
     var count: ClosedRange<Double> {
         switch self {
-        case .grain: 220...1300
+        case .grain, .photo: 220...1300
         case .dots: 36...300
         case .dither: 90...720
         }
@@ -108,12 +111,22 @@ public struct Sheet: Equatable, Sendable {
 
     /// The paper, the printed area on it, and the part of the photo that's printed (0 to 1).
     public let paper: CGSize, art: CGRect, photo: CGRect
+    /// Whether words go below each other instead of side by side.
+    let isNarrow: Bool
 
-    public init(photo aspect: Double, format: Format = .original, crop: Crop = Crop(), hasBorder: Bool = true) {
+    /// A caption in a line gets more paper below the photo. One on a card doesn't need any.
+    public init(photo aspect: Double, format: Format = .original, crop: Crop = Crop(), hasBorder: Bool = true, caption: Caption? = nil) {
         let border = hasBorder ? Self.border : 0
+        let isNarrow = (format.aspect ?? aspect) < 0.7, strip = caption.map { $0.isCard ? 0 : $0.strip(isNarrow: isNarrow) } ?? 0
+        self.isNarrow = isNarrow
         if let shape = format.aspect {
             paper = shape >= 1 ? CGSize(width: 1, height: 1 / shape) : CGSize(width: shape, height: 1)
-            art = CGRect(origin: .zero, size: paper).insetBy(dx: border, dy: border)
+            art = CGRect(x: border, y: border, width: paper.width - 2 * border, height: paper.height - border - (strip > 0 ? strip * paper.width : border))
+        } else if strip > 0 {
+            // Either the width or the height is 1, whichever leaves the photo smaller.
+            let height = min((1 - 2 * border) / aspect, (1 - border - 2 * border * strip) / (1 + strip * aspect))
+            art = CGRect(x: border, y: border, width: height * aspect, height: height)
+            paper = CGSize(width: art.width + 2 * border, height: border + height + strip * (art.width + 2 * border))
         } else {
             let long = 1 - 2 * border
             art = CGRect(x: border, y: border, width: aspect >= 1 ? long : long * aspect, height: aspect >= 1 ? long / aspect : long)
