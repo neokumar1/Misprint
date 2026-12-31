@@ -4,7 +4,10 @@ import ImageIO
 import MisprintPress
 import UniformTypeIdentifiers
 
-// Developer tool. swift run -c release MisprintRender looks <photo> <folder>
+// Developer tool.
+//
+//   MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
+//       Prints a photo. Without inks, Misprint picks three.
 
 func save(_ image: CGImage, _ url: URL) {
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -13,18 +16,20 @@ func save(_ image: CGImage, _ url: URL) {
     guard CGImageDestinationFinalize(file) else { fatalError("Can't write \(url.path)") }
 }
 
-let arguments = CommandLine.arguments.dropFirst()
-guard arguments.first == "looks", arguments.count == 3 else {
-    print("Usage: MisprintRender looks <photo> <folder>")
-    exit(1)
-}
-let press = try Press(), photo = try Photo(URL(filePath: arguments[arguments.startIndex + 1])), folder = URL(filePath: arguments[arguments.startIndex + 2])
-let loaded = try press.load(photo)
-for count in 1...4 {
-    let started = Date.now, inks = photo.inks(count: count, on: .named("Natural"))
-    print(count, "inks:", inks.map(\.name).joined(separator: ", "), String(format: "%.0f ms", Date.now.timeIntervalSince(started) * 1000))
-    for texture in Texture.allCases {
-        let look = Look(inks.map { Plate($0.name) }, texture: texture)
-        save(try press.picture(press.split(loaded, for: look), look, on: Sheet(photo: photo.aspect), long: 1400), folder.appending(path: "\(count)-\(texture.rawValue).png"))
+let arguments = Array(CommandLine.arguments.dropFirst())
+switch arguments.first {
+case "print" where arguments.count >= 8:
+    guard let texture = Texture(rawValue: arguments[3]), let coarseness = Double(arguments[4]), let format = Format(rawValue: arguments[6]), let long = Int(arguments[7]) else { fallthrough }
+    let press = try Press(), photo = try Photo(URL(filePath: arguments[1])), paper = arguments[5]
+    var plates = arguments.dropFirst(8).map { text in
+        let parts = text.split(separator: ":")
+        return Plate(String(parts[0]), x: parts.count > 2 ? Double(parts[1])! : 0, y: parts.count > 2 ? Double(parts[2])! : 0)
     }
+    if plates.isEmpty { plates = photo.inks(count: 3, on: .named(paper)).map { Plate($0.name) } }
+    let look = Look(plates, paper: paper, texture: texture, coarseness: coarseness)
+    save(try press.picture(press.split(press.load(photo), for: look), look, on: Sheet(photo: photo.aspect, format: format), long: long), URL(filePath: arguments[2]))
+    print(plates.map(\.ink).joined(separator: ", "))
+default:
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]")
+    exit(1)
 }

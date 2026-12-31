@@ -2,19 +2,13 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import simd
-import UniformTypeIdentifiers
 
 /// A picture that's ready to print: upright, in sRGB and not larger than a print can show.
 public struct Photo: Sendable {
     public enum Problem: LocalizedError {
-        case unreadable, notAPicture
+        case unreadable
 
-        public var errorDescription: String? {
-            switch self {
-            case .unreadable: "Misprint can't open this picture. The file may be damaged or incomplete."
-            case .notAPicture: "Misprint can only open pictures."
-            }
-        }
+        public var errorDescription: String? { "Misprint can't open this. It may not be a picture, or the file is damaged." }
     }
 
     /// The finest grain is about 1300 specks wide, so more than this wouldn't be visible.
@@ -23,7 +17,6 @@ public struct Photo: Sendable {
     public let image: CGImage
 
     public init(_ url: URL) throws {
-        if let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType, !type.conforms(to: .image) { throw Problem.notAPicture }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw Problem.unreadable }
         try self.init(source)
     }

@@ -13,9 +13,10 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Support/Info.plist "$app/Contents/Info.plist"
 [[ -z ${TRY:-} ]] || plutil -replace CFBundleIdentifier -string io.github.neokumar1.Misprint.debug "$app/Contents/Info.plist"
-# Assets.car has the icon's dark, clear and tinted looks. See scripts/icon.sh.
-cp Support/Assets.car Support/Misprint.icns LICENSE "$app/Contents/Resources/"
+cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"
+[[ ! -e Support/Misprint.icns ]] || cp Support/Misprint.icns "$app/Contents/Resources/"
 cp "$products/Misprint" "$app/Contents/MacOS/Misprint"
-codesign --force --options runtime --timestamp=none --sign - "$app"
+# The entitlements put the app in macOS's sandbox: no internet, and only the files someone picks.
+codesign --force --options runtime --timestamp=none --entitlements Support/Misprint.entitlements --sign - "$app"
 codesign --verify --strict "$app"
 echo "Built $app"

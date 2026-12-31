@@ -111,6 +111,8 @@ public final class Press: Sendable {
 
     // MARK: Printing
 
+    public func commands() -> (any MTLCommandBuffer)? { queue.makeCommandBuffer() }
+
     /// Adds a print to work the GPU is about to do. The target has the shape of the sheet.
     public func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, highlight: Highlight? = nil,
                       into target: MTLRenderPassDescriptor, _ commands: any MTLCommandBuffer) {

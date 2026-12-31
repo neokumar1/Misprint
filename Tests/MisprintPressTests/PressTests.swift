@@ -221,6 +221,15 @@ import UniformTypeIdentifiers
         }
     }
 
+    @Test func followsLinks() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), file = folder.appending(path: "a.png"), link = folder.appending(path: "b.png")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try encode(half, .png).write(to: file)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        #expect(try Photo(link).image.width == 60)
+    }
+
     @Test func aPictureWithNothingInItStillGetsInks() throws {
         #expect(try Photo(picture(20, 20) { _, _ in .zero }).inks(count: 3, on: .named("White")).count == 3)
     }

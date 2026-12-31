@@ -189,8 +189,9 @@ static float dither(thread const Print &print, int i, float2 p) {
     float value[4];
     for (int k = 0; k < 4; k++) {
         float2 square = cell + float2(k & 1, k >> 1);
-        float d = amount(print, i, (square + 0.5) * job.dotSize, max(job.dotSize, job.pixel));
-        value[k] = d < 0.004 ? 0 : step(order(int2(square + job.plates[i].shift)), d);
+        // Nearly solid becomes solid, or lone squares would be left in dark and light areas.
+        float d = (amount(print, i, (square + 0.5) * job.dotSize, max(job.dotSize, job.pixel)) - 0.5) * 1.05 + 0.5;
+        value[k] = step(order(int2(square + job.plates[i].shift)), d);
     }
     float covered = mix(mix(value[0], value[1], f.x), mix(value[2], value[3], f.x), f.y);
     return mix(covered, amount(print, i, p, job.pixel), smoothstep(0.7, 1.6, job.pixel / job.dotSize));
