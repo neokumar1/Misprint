@@ -1,0 +1,133 @@
+import Foundation
+
+public enum Texture: String, Codable, CaseIterable, Sendable {
+    case grain, dots, dither
+
+    public var title: String {
+        switch self {
+        case .grain: "Grain"
+        case .dots: "Dots"
+        case .dither: "Dither"
+        }
+    }
+
+    /// How many specks, dots or squares fit along the long side of the paper, from the finest to the coarsest.
+    var count: ClosedRange<Double> {
+        switch self {
+        case .grain: 220...1300
+        case .dots: 36...300
+        case .dither: 90...720
+        }
+    }
+}
+
+/// One ink on the press and how far it's out of place.
+public struct Plate: Codable, Hashable, Sendable {
+    public var ink: String
+    /// Measured against the long side of the paper, right and down.
+    public var x = 0.0, y = 0.0
+
+    /// Further than this, a print falls apart.
+    public static let reach = 0.25
+
+    public init(_ ink: String, x: Double = 0, y: Double = 0) { (self.ink, self.x, self.y) = (ink, x, y) }
+
+    public mutating func move(x: Double, y: Double) {
+        self.x = min(max(self.x + x, -Self.reach), Self.reach)
+        self.y = min(max(self.y + y, -Self.reach), Self.reach)
+    }
+}
+
+/// Everything about a print except the photo.
+public struct Look: Codable, Hashable, Sendable {
+    public static let inkCount = 1...4
+
+    public var plates: [Plate]
+    public var paper = "Natural"
+    public var texture = Texture.grain
+    /// From 0, very fine, to 1, very coarse.
+    public var coarseness = 0.4
+    /// Leaves an edge of bare paper around the print.
+    public var hasBorder = true
+    /// Whether Misprint may choose other inks for the next photo.
+    public var picksInks = false
+
+    public init(_ plates: [Plate], paper: String = "Natural", texture: Texture = .grain, coarseness: Double = 0.4, hasBorder: Bool = true, picksInks: Bool = false) {
+        (self.plates, self.paper, self.texture, self.coarseness, self.hasBorder, self.picksInks) = (plates, paper, texture, coarseness, hasBorder, picksInks)
+    }
+
+    public var inks: [Ink] { plates.map { Ink.named($0.ink) } }
+
+    /// The size of one speck, dot or square, measured against the long side of the paper.
+    var dotSize: Double {
+        let count = texture.count
+        return 1 / (count.upperBound * pow(count.lowerBound / count.upperBound, min(max(coarseness, 0), 1)))
+    }
+}
+
+/// The shape of the sheet.
+public enum Format: String, Codable, CaseIterable, Sendable {
+    case original, square, portrait, story, wide
+
+    public var title: String {
+        switch self {
+        case .original: "Original"
+        case .square: "Square"
+        case .portrait: "Portrait 4:5"
+        case .story: "Story 9:16"
+        case .wide: "Wide 16:9"
+        }
+    }
+
+    /// Width divided by height, or nothing when the photo decides.
+    var aspect: Double? {
+        switch self {
+        case .original: nil
+        case .square: 1
+        case .portrait: 4 / 5
+        case .story: 9 / 16
+        case .wide: 16 / 9
+        }
+    }
+}
+
+/// Which part of the photo is on the sheet.
+public struct Crop: Codable, Hashable, Sendable {
+    public static let zooms = 1.0...6.0
+
+    /// The middle of what's visible, from 0 to 1 across the photo.
+    public var x = 0.5, y = 0.5
+    public var zoom = 1.0
+
+    public init(x: Double = 0.5, y: Double = 0.5, zoom: Double = 1) { (self.x, self.y, self.zoom) = (x, y, zoom) }
+}
+
+/// Where everything goes. The long side of the paper is 1, so a print looks the same at every size.
+public struct Sheet: Equatable, Sendable {
+    static let border = 0.045
+
+    /// The paper, the printed area on it, and the part of the photo that's printed (0 to 1).
+    public let paper: CGSize, art: CGRect, photo: CGRect
+
+    public init(photo aspect: Double, format: Format = .original, crop: Crop = Crop(), hasBorder: Bool = true) {
+        let border = hasBorder ? Self.border : 0
+        if let shape = format.aspect {
+            paper = shape >= 1 ? CGSize(width: 1, height: 1 / shape) : CGSize(width: shape, height: 1)
+            art = CGRect(origin: .zero, size: paper).insetBy(dx: border, dy: border)
+        } else {
+            let long = 1 - 2 * border
+            art = CGRect(x: border, y: border, width: aspect >= 1 ? long : long * aspect, height: aspect >= 1 ? long / aspect : long)
+            paper = CGSize(width: art.width + 2 * border, height: art.height + 2 * border)
+        }
+        let shape = art.width / art.height, zoom = min(max(crop.zoom, Crop.zooms.lowerBound), Crop.zooms.upperBound)
+        let size = CGSize(width: min(shape / aspect, 1) / zoom, height: min(aspect / shape, 1) / zoom)
+        photo = CGRect(x: min(max(crop.x - size.width / 2, 0), 1 - size.width), y: min(max(crop.y - size.height / 2, 0), 1 - size.height),
+                       width: size.width, height: size.height)
+    }
+
+    /// The size in pixels when the long side gets this many. Even numbers, because videos need them.
+    public func pixels(long: Int) -> (width: Int, height: Int) {
+        func even(_ value: Double) -> Int { max(Int((value * Double(long) / 2).rounded()) * 2, 2) }
+        return (even(paper.width), even(paper.height))
+    }
+}
