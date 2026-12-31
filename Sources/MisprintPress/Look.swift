@@ -131,3 +131,23 @@ public struct Sheet: Equatable, Sendable {
         return (even(paper.width), even(paper.height))
     }
 }
+
+/// A look with a name, to use again.
+public struct NamedLook: Codable, Hashable, Sendable, Identifiable {
+    public var name: String, look: Look
+    public var id: String { name }
+
+    public init(_ name: String, _ look: Look) { (self.name, self.look) = (name, look) }
+
+    public static let included = [
+        NamedLook("Zine", Look([Plate("Blue"), Plate("Hot Pink", x: 0.009, y: 0.006)], coarseness: 0.42)),
+        NamedLook("Sunday", Look([Plate("Blue"), Plate("Hot Pink", x: 0.004, y: 0.002), Plate("Yellow", x: -0.004, y: 0.003)], paper: "Newsprint", texture: .dots, coarseness: 0.45)),
+        NamedLook("Headline", Look([Plate("Black")], paper: "Newsprint", texture: .dots, coarseness: 0.35)),
+        NamedLook("Parcel", Look([Plate("Black"), Plate("White", x: 0.004, y: 0.003)], paper: "Kraft", coarseness: 0.4)),
+        NamedLook("1984", Look([Plate("Black")], paper: "White", texture: .dither, coarseness: 0.45)),
+        NamedLook("Night Bus", Look([Plate("Navy"), Plate("Coral", x: 0.012, y: 0.004)], paper: "Blush", coarseness: 0.5)),
+        NamedLook("Arcade", Look([Plate("Indigo"), Plate("Hot Pink", x: 0.006), Plate("Aqua", x: -0.006)], paper: "White", texture: .dither, coarseness: 0.6)),
+        NamedLook("Orchard", Look([Plate("Green"), Plate("Scarlet", x: 0.006, y: 0.005), Plate("Sunflower", x: -0.004)], paper: "Natural", texture: .grain, coarseness: 0.3)),
+        NamedLook("Violet Hour", Look([Plate("Purple"), Plate("Orange", x: -0.008, y: 0.006)], paper: "Lemon", texture: .dots, coarseness: 0.3)),
+    ]
+}

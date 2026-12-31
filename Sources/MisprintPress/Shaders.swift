@@ -140,7 +140,7 @@ constexpr sampler smoothly(filter::linear, mip_filter::linear, address::mirrored
 constexpr sampler tiled(filter::linear, address::repeat);
 
 /// How much of ink i belongs at p, averaged over an area of the given size.
-static float amount(thread const Print &print, int i, float2 p, float area) {
+static float amount(thread const Print &print, int i, float2 p, float area, float unevenness) {
     constant Job &job = print.job;
     float2 share = (p - job.artOrigin) / job.artSize;
     if (job.hasBorder != 0 && (any(share < 0) || any(share > 1))) return 0;
@@ -148,13 +148,13 @@ static float amount(thread const Print &print, int i, float2 p, float area) {
     float value = print.amounts.sample(smoothly, job.photoOrigin + share * job.photoSize, level(log2(max(area * texels, 1.0))))[i];
     // A drum never inks quite evenly.
     float uneven = clouds(p * 90 + float(i) * 17.3 + job.seed * 5) * 0.6 + clouds(p * 23 + float(i) * 7.1 + job.seed * 3) * 0.4;
-    return saturate(value * (1 + (uneven - 0.5) * 0.24));
+    return saturate(value * (1 + (uneven - 0.5) * unevenness));
 }
 
 static float grain(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
     float2 q = turned(p, job.plates[i].angle) / job.dotSize + job.plates[i].shift;
-    float d = amount(print, i, p, max(job.dotSize * 0.7, job.pixel));
+    float d = amount(print, i, p, max(job.dotSize * 0.7, job.pixel), 0.24);
     // Smooth hills between the 64 by 64 heights, so specks get round outlines and not square ones.
     float2 cell = floor(q - 0.5), f = q - 0.5 - cell;
     f = f * f * (3 - 2 * f);
@@ -169,7 +169,7 @@ static float grain(thread const Print &print, int i, float2 p) {
 
 static float dots(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
-    float d = amount(print, i, p, max(job.dotSize * 0.2, job.pixel));
+    float d = amount(print, i, p, max(job.dotSize * 0.2, job.pixel), 0.24);
     if (d < 0.004) return 0;
     float2 q = turned(p, job.plates[i].angle) / job.dotSize + job.plates[i].shift;
     float soft = 0.75 * job.pixel / job.dotSize;
@@ -189,12 +189,12 @@ static float dither(thread const Print &print, int i, float2 p) {
     float value[4];
     for (int k = 0; k < 4; k++) {
         float2 square = cell + float2(k & 1, k >> 1);
-        // Nearly solid becomes solid, or lone squares would be left in dark and light areas.
-        float d = (amount(print, i, (square + 0.5) * job.dotSize, max(job.dotSize, job.pixel)) - 0.5) * 1.05 + 0.5;
-        value[k] = step(order(int2(square + job.plates[i].shift)), d);
+        // Squares show every flaw, so the ink is even here, and nearly solid becomes solid.
+        float d = amount(print, i, (square + 0.5) * job.dotSize, max(job.dotSize, job.pixel), 0);
+        value[k] = d < 0.03 ? 0 : d > 0.97 ? 1 : step(order(int2(square + job.plates[i].shift)), d);
     }
     float covered = mix(mix(value[0], value[1], f.x), mix(value[2], value[3], f.x), f.y);
-    return mix(covered, amount(print, i, p, job.pixel), smoothstep(0.7, 1.6, job.pixel / job.dotSize));
+    return mix(covered, amount(print, i, p, job.pixel, 0), smoothstep(0.7, 1.6, job.pixel / job.dotSize));
 }
 
 fragment float4 press(Corner in [[stage_in]], constant Job &job [[buffer(0)]], constant float *levels [[buffer(1)]],

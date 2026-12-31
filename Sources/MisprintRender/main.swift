@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 //
 //   MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
 //       Prints a photo. Without inks, Misprint picks three.
+//   MisprintRender looks <photo> <folder>
+//       Prints a photo in every look that comes with Misprint, and saves the first one as a video and a GIF.
 
 func save(_ image: CGImage, _ url: URL) {
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -29,7 +31,18 @@ case "print" where arguments.count >= 8:
     let look = Look(plates, paper: paper, texture: texture, coarseness: coarseness)
     save(try press.picture(press.split(press.load(photo), for: look), look, on: Sheet(photo: photo.aspect, format: format), long: long), URL(filePath: arguments[2]))
     print(plates.map(\.ink).joined(separator: ", "))
+case "looks" where arguments.count == 3:
+    let press = try Press(), photo = try press.load(Photo(URL(filePath: arguments[1]))), folder = URL(filePath: arguments[2]), sheet = Sheet(photo: photo.aspect, format: .portrait)
+    for named in NamedLook.included { save(try press.picture(press.split(photo, for: named.look), named.look, on: sheet, long: 1350), folder.appending(path: "\(named.name).png")) }
+    let look = NamedLook.included[0].look, stencils = try press.split(photo, for: look)
+    for kind in [Export.Kind.video, .gif] {
+        let started = Date.now, file = try await Export.file(kind, press, stencils, look, on: sheet, long: Export.long(kind, .portrait), named: "Loop")
+        print(file.lastPathComponent, String(format: "%.1f s, %.1f MB", Date.now.timeIntervalSince(started), Double(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize!) / 1e6))
+        let place = folder.appending(path: file.lastPathComponent)
+        try? FileManager.default.removeItem(at: place)
+        try FileManager.default.moveItem(at: file, to: place)
+    }
 default:
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]")
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>")
     exit(1)
 }

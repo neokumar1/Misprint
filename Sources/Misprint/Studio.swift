@@ -28,6 +28,10 @@ final class Studio {
     private(set) var proof: Proof?
     private(set) var isOpening = false
     var problem: String?
+    /// A short message that goes away by itself, and the file it's about.
+    private(set) var notice: Notice?
+    private(set) var isSaving = false
+    private(set) var savedLooks: [NamedLook]
     var isChoosingFile = false
     var isChoosingPhoto = false
     var chosenPhoto: PhotosPickerItem?
@@ -46,14 +50,20 @@ final class Studio {
     @ObservationIgnored private var splitting: Task<Void, Never>?
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var playing: Task<Void, Never>?
+    @ObservationIgnored private var hiding: Task<Void, Never>?
+    /// A small copy of the photo for the pictures in the looks.
+    @ObservationIgnored private var small: Press.Loaded?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         settings = defaults.data(forKey: "settings").flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? .first
+        savedLooks = defaults.data(forKey: "looks").flatMap { try? JSONDecoder().decode([NamedLook].self, from: $0) } ?? []
         settings.crop = Crop()
         do { press = try Press() } catch { problem = error.localizedDescription }
     }
+
+    struct Notice: Equatable { var text: String, file: URL? }
 
     var look: Look { settings.look }
     var isPlaying: Bool { frame != nil }
@@ -77,18 +87,18 @@ final class Studio {
         isOpening = true
         let settings = settings
         opening = Task {
-            let result = await Task.detached { () -> Result<(Photo, Press.Loaded, [Ink]?), any Error> in
+            let result = await Task.detached { () -> Result<(Photo, Press.Loaded, Press.Loaded, [Ink]?), any Error> in
                 Result {
                     let photo = try read()
                     let inks = settings.look.picksInks ? photo.inks(count: settings.look.plates.count, on: .named(settings.look.paper)) : nil
-                    return (photo, try press.load(photo), inks)
+                    return (photo, try press.load(photo), try press.load(photo.small(480)), inks)
                 }
             }.value
             guard !Task.isCancelled else { return }
             isOpening = false
             switch result {
-            case .success((let photo, let loaded, let inks)):
-                (self.photo, self.loaded) = (photo, loaded)
+            case .success((let photo, let loaded, let small, let inks)):
+                (self.photo, self.loaded, self.small) = (photo, loaded, small)
                 undo.removeAllActions()
                 self.settings.crop = Crop()
                 if let inks { use(inks) }
@@ -206,6 +216,61 @@ final class Studio {
     func putBack() {
         guard let picked else { return }
         change { $0.look.plates[picked].x = 0; $0.look.plates[picked].y = 0 }
+    }
+
+    // MARK: Looks
+
+    func use(_ look: Look) {
+        change { $0.look = look }
+        picked = look.plates.count - 1
+    }
+
+    /// Saves the current look. One with the same name is replaced.
+    func saveLook(named name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var look = look
+        look.picksInks = false
+        savedLooks.removeAll { $0.name == name }
+        savedLooks.append(NamedLook(name, look))
+        storeLooks()
+    }
+
+    func deleteLook(_ look: NamedLook) {
+        savedLooks.removeAll { $0 == look }
+        storeLooks()
+    }
+
+    private func storeLooks() { defaults.set(try? JSONEncoder().encode(savedLooks), forKey: "looks") }
+
+    /// The photo in another look, small.
+    func preview(of look: Look) async -> CGImage? {
+        guard let press, let small else { return nil }
+        let settings = settings
+        return await Task.detached {
+            try? press.picture(press.split(small, for: look), look, on: Sheet(photo: small.aspect, format: settings.format, crop: settings.crop, hasBorder: look.hasBorder), long: 480)
+        }.value
+    }
+
+    // MARK: Ways out
+
+    func show(_ text: String, file: URL? = nil) {
+        notice = Notice(text: text, file: file)
+        AccessibilityNotification.Announcement(text).post()
+        hiding?.cancel()
+        hiding = Task {
+            try? await Task.sleep(for: .seconds(file == nil ? 2 : 6))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    /// Makes a file in the background, while the window stays usable.
+    func export(_ kind: Export.Kind, long: Int? = nil) async throws -> URL? {
+        guard let press, let proof else { return nil }
+        isSaving = true
+        defer { isSaving = false }
+        let long = long ?? Export.long(kind, proof.settings.format)
+        return try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, long: long, named: "Misprint") }.value
     }
 
     // MARK: Playing

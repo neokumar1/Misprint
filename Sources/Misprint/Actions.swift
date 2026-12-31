@@ -39,6 +39,58 @@ extension Studio {
         }
     }
 
+    // MARK: Ways out
+
+    func copy() {
+        Task {
+            do {
+                guard let file = try await export(.picture) else { return }
+                let data = try Data(contentsOf: file)
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setData(data, forType: .png)
+                show("Copied")
+            } catch { problem = error.localizedDescription }
+        }
+    }
+
+    func save(_ kind: Export.Kind, long: Int? = nil) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [kind.type]
+        panel.nameFieldStringValue = "Misprint"
+        guard panel.runModal() == .OK, let place = panel.url else { return }
+        Task {
+            do {
+                guard let file = try await export(kind, long: long) else { return }
+                try Self.move(file, to: place)
+                show("Saved", file: place)
+            } catch { problem = error.localizedDescription }
+        }
+    }
+
+    /// The old file is only gone once the new one is in its place.
+    static func move(_ file: URL, to place: URL) throws {
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        if FileManager.default.fileExists(atPath: place.path) {
+            _ = try FileManager.default.replaceItemAt(place, withItemAt: file)
+        } else {
+            try FileManager.default.moveItem(at: file, to: place)
+        }
+    }
+
+    /// The print as a file for another app. It's only made once it's dropped there.
+    func dragged() -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.suggestedName = "Misprint"
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+            Task { @MainActor in
+                do { done(try await self.export(.picture), false, nil) } catch { done(nil, false, error) }
+            }
+            return nil
+        }
+        return provider
+    }
+
     // MARK: On the print
 
     func touch(_ touch: Touch, on sheet: Sheet) -> Bool {
@@ -91,39 +143,3 @@ extension Studio {
     }
 }
 
-struct StudioToolbar: ToolbarContent {
-    @Bindable var studio: Studio
-
-    var body: some ToolbarContent {
-        if studio.proof != nil {
-            ToolbarItem(placement: .navigation) {
-                Button("Open", systemImage: "photo.badge.plus") { studio.isChoosingFile = true }.help("Open another photo (⌘O)")
-            }
-            ToolbarItem {
-                Picker("Size", selection: Binding { studio.settings.format } set: { format in studio.change { $0.format = format } }) {
-                    ForEach(Format.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .help("The shape of the sheet")
-            }
-        }
-    }
-}
-
-struct StudioCommands: Commands {
-    @Bindable var studio: Studio
-
-    var body: some Commands {
-        CommandGroup(replacing: .newItem) {
-            Button("Open…") { studio.isChoosingFile = true }.keyboardShortcut("o")
-            Button("Open from Photos…") { studio.isChoosingPhoto = true }.keyboardShortcut("o", modifiers: [.command, .shift])
-        }
-        CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { studio.undo.undo() }.keyboardShortcut("z")
-            Button("Redo") { studio.undo.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
-        }
-        CommandGroup(replacing: .pasteboard) {
-            Button("Paste") { studio.paste() }.keyboardShortcut("v")
-        }
-    }
-}

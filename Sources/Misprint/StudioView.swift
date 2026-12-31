@@ -17,6 +17,7 @@ struct StudioView: View {
             }
             if studio.isOpening { ProgressView().controlSize(.large) }
         }
+        .overlay(alignment: .top) { NoticeView(studio: studio) }
         .overlay {
             if isTargeted { Rectangle().strokeBorder(.primary, lineWidth: 6).ignoresSafeArea().allowsHitTesting(false) }
         }
@@ -30,6 +31,34 @@ struct StudioView: View {
         .onChange(of: studio.chosenPhoto) { _, photo in if let photo { studio.open(photo) } }
         .onOpenURL { studio.open($0) }
         .alert("That didn't work", isPresented: Binding { studio.problem != nil } set: { if !$0 { studio.problem = nil } }) {} message: { Text(studio.problem ?? "") }
+    }
+}
+
+/// Says that something worked, or that it's still being made.
+private struct NoticeView: View {
+    let studio: Studio
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if studio.isSaving {
+                HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Printing…").font(.poster(12)) }.modifier(Pill())
+            } else if let notice = studio.notice {
+                HStack(spacing: 14) {
+                    Text(notice.text).font(.poster(12))
+                    if let file = notice.file { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }.buttonStyle(.link).tint(.primary) }
+                }
+                .modifier(Pill())
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: studio.isSaving)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: studio.notice)
+    }
+
+    private struct Pill: ViewModifier {
+        func body(content: Content) -> some View {
+            content.padding(.horizontal, 18).frame(height: 38).glassEffect(.regular, in: .capsule).transition(.opacity.combined(with: .move(edge: .top)))
+        }
     }
 }
 

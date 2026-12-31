@@ -35,8 +35,12 @@ public struct Photo: Sendable {
         try self.init(image)
     }
 
-    public init(_ image: CGImage) throws {
-        let scale = min(Double(Self.longest) / Double(max(image.width, image.height)), 1)
+    public func small(_ longest: Int) throws -> Photo { try Photo(image, longest: longest) }
+
+    public init(_ image: CGImage) throws { try self.init(image, longest: Self.longest) }
+
+    private init(_ image: CGImage, longest: Int) throws {
+        let scale = min(Double(longest) / Double(max(image.width, image.height)), 1)
         guard let upright = Self.draw(image, width: max(Int(Double(image.width) * scale), 1), height: max(Int(Double(image.height) * scale), 1))?.makeImage()
         else { throw Problem.unreadable }
         self.image = upright
