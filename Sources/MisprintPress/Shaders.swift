@@ -209,7 +209,7 @@ static float4 plain(thread const Print &print, float2 p, float area) {
     float texels = float(print.amounts.get_width()) * job.photoSize.x / job.artSize.x;
     // A little sharper than the smaller versions alone would be.
     float4 stored = print.amounts.sample(smoothly, job.photoOrigin + share * job.photoSize, level(max(log2(max(area * texels, 1.0)) - 0.4, 0.0)));
-    return stored.a > 0 ? float4(toLinear(min(stored.rgb / stored.a, 1.0)), stored.a) : 0;
+    return stored.a > 0 ? float4(min(stored.rgb / stored.a, 1.0), stored.a) : 0;
 }
 
 /// What's behind a card, as through frosted glass. It's never so bright that the words on it can't be read.

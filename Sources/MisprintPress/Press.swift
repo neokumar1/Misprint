@@ -6,12 +6,13 @@ import Metal
 /// print only reads those inks. That's why an ink can be dragged without waiting.
 public final class Press: Sendable {
     public enum Problem: LocalizedError {
-        case noGraphics, outOfMemory
+        case noGraphics, outOfMemory, failed
 
         public var errorDescription: String? {
             switch self {
             case .noGraphics: "This Mac's graphics processor isn't available to Misprint."
             case .outOfMemory: "There isn't enough memory for a print this large. Try a smaller size."
+            case .failed: "The print couldn't be made."
             }
         }
     }
@@ -65,11 +66,14 @@ public final class Press: Sendable {
 
     /// Splits a photo into the inks of a look. Only the inks and the paper matter for this, and whether there are inks at all.
     public func split(_ photo: Loaded, for look: Look) throws -> Stencils {
-        let texture = try stencil(width: photo.texture.width, height: photo.texture.height)
-        if look.texture == .photo {
+        let photoMode = look.texture == .photo
+        let texture = try stencil(width: photo.texture.width, height: photo.texture.height, photo: photoMode)
+        if photoMode {
             // Nothing to split. It only gets its smaller versions.
-            guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeBlitCommandEncoder() else { throw Problem.noGraphics }
-            encoder.copy(from: photo.texture, sourceSlice: 0, sourceLevel: 0, to: texture, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: 1)
+            // Copies need the same format; the sRGB flag is only for filtering.
+            guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeBlitCommandEncoder(),
+                  let copy = texture.makeTextureView(pixelFormat: .rgba8Unorm) else { throw Problem.noGraphics }
+            encoder.copy(from: photo.texture, sourceSlice: 0, sourceLevel: 0, to: copy, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: 1)
             encoder.endEncoding()
             try finish(texture, commands)
             return Stencils(texture: texture, aspect: photo.aspect)
@@ -99,9 +103,10 @@ public final class Press: Sendable {
         return Stencils(texture: texture, aspect: Double(width) / Double(height))
     }
 
-    private func stencil(width: Int, height: Int) throws -> any MTLTexture {
-        let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: true)
-        layout.usage = [.shaderRead, .shaderWrite]
+    private func stencil(width: Int, height: Int, photo: Bool = false) throws -> any MTLTexture {
+        let format: MTLPixelFormat = photo ? .rgba8Unorm_srgb : .rgba8Unorm
+        let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: true)
+        layout.usage = photo ? [.shaderRead, .shaderWrite, .pixelFormatView] : [.shaderRead, .shaderWrite]
         guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
         return texture
     }
@@ -114,7 +119,7 @@ public final class Press: Sendable {
         }
         commands.commit()
         commands.waitUntilCompleted()
-        if commands.error != nil { throw Problem.outOfMemory }
+        if commands.error != nil { throw Problem.failed }
     }
 
     // MARK: Printing
@@ -146,7 +151,7 @@ public final class Press: Sendable {
         print(stencils, look, on: sheet, frame: frame, label: label, into: target, commands)
         commands.commit()
         commands.waitUntilCompleted()
-        if commands.error != nil { throw Problem.outOfMemory }
+        if commands.error != nil { throw Problem.failed }
         return commands.gpuEndTime - commands.gpuStartTime
     }
 
@@ -155,7 +160,7 @@ public final class Press: Sendable {
         let (width, height) = sheet.pixels(long: long), layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
         layout.usage = .renderTarget
         guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
-        return try print(stencils, look, on: sheet, label: label(caption, look, on: sheet, width: width), into: texture)
+        return try print(stencils, look, on: sheet, label: try label(caption, look, on: sheet, width: width), into: texture)
     }
 
     /// The finished print as a picture.
@@ -164,7 +169,7 @@ public final class Press: Sendable {
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
         layout.usage = .renderTarget
         guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
-        try print(stencils, look, on: sheet, frame: frame, label: label(caption, look, on: sheet, width: width), into: texture)
+        try print(stencils, look, on: sheet, frame: frame, label: try label(caption, look, on: sheet, width: width), into: texture)
         var data = Data(count: rowBytes * height)
         data.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: rowBytes, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
         guard let provider = CGDataProvider(data: data as CFData),

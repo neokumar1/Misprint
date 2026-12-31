@@ -87,7 +87,7 @@ public enum Export {
         guard writer.startWriting(), let pool = adaptor.pixelBufferPool else { throw writer.error ?? Problem.failed }
         writer.startSession(atSourceTime: .zero)
 
-        let label = press.label(caption, look, on: sheet, width: width)
+        let label = try press.label(caption, look, on: sheet, width: width)
         let buffers = try (0..<Loop.frameCount).map { number in
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)

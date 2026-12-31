@@ -102,7 +102,7 @@ extension Caption {
     }
 
     /// Red is the first colour and green the second.
-    private nonisolated(unsafe) static let colors = [[1, 0, 0, 1], [0, 1, 0, 1]].map { (parts: [CGFloat]) in CGColor(colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!, components: parts)! }
+    private static let colors = [[1, 0, 0, 1], [0, 1, 0, 1]].map { (parts: [CGFloat]) in CGColor(colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!, components: parts)! }
 
     /// Sets a line of type. If there isn't enough room it gets smaller, down to 60 percent, and after that the longest part is cut off.
     private func set(_ words: [Words], room: Double) -> (CTLine, width: Double) {
@@ -159,7 +159,7 @@ public struct Lettering: Sendable {
 
 extension Press {
     /// Draws the words for a print this many pixels wide. An older label is used again if nothing about it has changed.
-    public func label(_ caption: Caption?, _ look: Look, on sheet: Sheet, width: Int, reusing old: Lettering? = nil) -> Lettering? {
+    public func label(_ caption: Caption?, _ look: Look, on sheet: Sheet, width: Int, reusing old: Lettering? = nil) throws -> Lettering? {
         guard let caption else { return nil }
         // Moving an ink doesn't change the words.
         var plain = look
@@ -173,7 +173,7 @@ extension Press {
         let left = (layout.place.minX * scale).rounded(.down), top = (layout.place.minY * scale).rounded(.down)
         let columns = Int((layout.place.maxX * scale).rounded(.up) - left), rows = Int((layout.place.maxY * scale).rounded(.up) - top)
         guard columns > 0, rows > 0, let context = CGContext(data: nil, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4, space: CGColorSpace(name: CGColorSpace.linearSRGB)!,
-                                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let bytes = context.data else { return nil }
+                                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let bytes = context.data else { throw Problem.failed }
         context.setFillColor(CGColor(colorSpace: context.colorSpace!, components: [0, 0, 0, 1])!)
         context.fill(CGRect(x: 0, y: 0, width: columns, height: rows))
         context.setShouldSmoothFonts(false)
@@ -184,7 +184,7 @@ extension Press {
             CTLineDraw(row.line, context)
         }
         let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: columns, height: rows, mipmapped: false)
-        guard let texture = device.makeTexture(descriptor: description) else { return nil }
+        guard let texture = device.makeTexture(descriptor: description) else { throw Problem.outOfMemory }
         texture.replace(region: MTLRegionMake2D(0, 0, columns, rows), mipmapLevel: 0, withBytes: bytes, bytesPerRow: columns * 4)
         let colors = Lettering.colors(caption, look)
         return Lettering(request: request, place: CGRect(x: left / scale, y: top / scale, width: Double(columns) / scale, height: Double(rows) / scale),
