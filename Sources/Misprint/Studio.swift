@@ -90,12 +90,13 @@ final class Studio {
     // MARK: Opening
 
     func open(_ url: URL) {
+        // Files from outside the sandbox have to be unlocked before the detached read.
+        let isLocked = url.startAccessingSecurityScopedResource()
         open {
-            // Files from outside the sandbox have to be unlocked first.
-            let isLocked = url.startAccessingSecurityScopedResource()
             defer { if isLocked { url.stopAccessingSecurityScopedResource() } }
             return try Photo(url)
         }
+        if press == nil, openElsewhere == nil, isLocked { url.stopAccessingSecurityScopedResource() }
     }
 
     func open(_ data: Data) { open { try Photo(data) } }
@@ -123,7 +124,7 @@ final class Studio {
                 undo.removeAllActions()
                 self.settings.crop = Crop()
                 self.settings.details = self.settings.details?.forNextPhoto
-                if let inks { use(inks) }
+                if let inks { Self.use(inks, on: &self.settings.look.plates) }
                 // The brightest ink is the most fun to drag, so it's ready to be grabbed.
                 picked = isPlain ? nil : self.settings.look.plates.count - 1
                 split()
@@ -231,17 +232,19 @@ final class Studio {
     // MARK: Inks
 
     /// Replaces the inks and keeps how far each one is out of place.
-    private func use(_ inks: [Ink]) {
-        for (index, ink) in inks.enumerated() where index < settings.look.plates.count { settings.look.plates[index].ink = ink.name }
+    private static func use(_ inks: [Ink], on plates: inout [Plate]) {
+        for (index, ink) in inks.enumerated() where index < plates.count { plates[index].ink = ink.name }
     }
 
     func pickInksForPhoto() {
         guard let photo else { return }
         let look = look
         Task {
-            let inks = await Task.detached { photo.inks(count: look.plates.count, on: .named(look.paper)) }.value
+            let inks: [Ink] = await Task.detached { photo.inks(count: look.plates.count, on: .named(look.paper)) }.value
+            // Opening another photo replaces this one, so a late wand must not rewrite the new picks.
+            guard self.photo?.image === photo.image else { return }
             change { settings in
-                for (index, ink) in inks.enumerated() where index < settings.look.plates.count { settings.look.plates[index].ink = ink.name }
+                Self.use(inks, on: &settings.look.plates)
                 settings.look.picksInks = true
             }
         }
