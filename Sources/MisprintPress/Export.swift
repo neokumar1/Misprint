@@ -124,7 +124,7 @@ public enum Export {
 
 private extension Press {
     /// Prints straight into a frame of a video.
-    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame, label: Label?, into buffer: CVPixelBuffer) throws {
+    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame, label: Lettering?, into buffer: CVPixelBuffer) throws {
         guard let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { throw Problem.outOfMemory }
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer), mipmapped: false)
         layout.usage = .renderTarget

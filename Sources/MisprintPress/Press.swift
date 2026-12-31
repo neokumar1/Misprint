@@ -122,7 +122,7 @@ public final class Press: Sendable {
     public func commands() -> (any MTLCommandBuffer)? { queue.makeCommandBuffer() }
 
     /// Adds a print to work the GPU is about to do. The target has the shape of the sheet.
-    public func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Label? = nil,
+    public func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Lettering? = nil,
                       into target: MTLRenderPassDescriptor, _ commands: any MTLCommandBuffer) {
         guard let texture = target.colorAttachments[0].texture, let encoder = commands.makeRenderCommandEncoder(descriptor: target) else { return }
         var job = Job(look, on: sheet, pixel: sheet.paper.width / Double(texture.width), frame: frame, highlight: highlight, label: label)
@@ -137,7 +137,7 @@ public final class Press: Sendable {
 
     /// Prints into a texture and waits for it. Returns how long the GPU took.
     @discardableResult
-    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, label: Label? = nil, into texture: any MTLTexture) throws -> TimeInterval {
+    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, label: Lettering? = nil, into texture: any MTLTexture) throws -> TimeInterval {
         let target = MTLRenderPassDescriptor()
         target.colorAttachments[0].texture = texture
         target.colorAttachments[0].loadAction = .dontCare

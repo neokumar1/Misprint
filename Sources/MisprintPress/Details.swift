@@ -49,7 +49,7 @@ public struct Shot: Hashable, Sendable {
     private static let stamp = Date.ParseStrategy(format: "\(year: .defaultDigits):\(month: .twoDigits):\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
                                                   locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, isLenient: false)
 
-    var dateText: String? {
+    public var dateText: String? {
         date.map { date in
             var style = Date.FormatStyle(date: .numeric, time: .shortened)
             style.timeZone = .gmt

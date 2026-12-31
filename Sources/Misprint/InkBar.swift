@@ -4,20 +4,44 @@ import SwiftUI
 /// The inks, the paper and the texture, on glass below the print.
 struct InkBar: View {
     @Bindable var studio: Studio
+    /// For measuring in a test.
+    var isAlwaysTight = false
 
     var body: some View {
-        HStack(spacing: 14) {
-            InkStrip(studio: studio)
+        // Four inks with long names don't fit into a small window otherwise.
+        ViewThatFits(in: .horizontal) {
+            if !isAlwaysTight { bar(isTight: false) }
+            bar(isTight: true)
+        }
+    }
+
+    private func bar(isTight: Bool) -> some View {
+        HStack(spacing: isTight ? 10 : 14) {
+            if !studio.isPlain {
+                InkStrip(studio: studio)
+                Divider().frame(height: 32)
+            }
+            PaperButton(studio: studio, showsName: !isTight)
             Divider().frame(height: 32)
-            PaperButton(studio: studio)
-            Divider().frame(height: 32)
-            Picker("Texture", selection: Binding { studio.look.texture } set: { texture in studio.change { $0.look.texture = texture } }) {
+            let texture = Picker("Texture", selection: Binding { studio.look.texture } set: { studio.setTexture($0) }) {
                 ForEach(Texture.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            CoarsenessSlider(studio: studio)
+            if isTight { texture.pickerStyle(.menu) } else { texture.pickerStyle(.segmented) }
+            if !studio.isPlain { moving(isTight: isTight) }
+        }
+        // The inks are the only colours here.
+        .tint(.primary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+    }
+
+    /// What only a print has: a pattern, and frames that differ.
+    private func moving(isTight: Bool) -> some View {
+        HStack(spacing: isTight ? 10 : 14) {
+            CoarsenessSlider(studio: studio).frame(width: isTight ? 90 : 130)
             Divider().frame(height: 32)
             Button(studio.isPlaying ? "Stop" : "Play", systemImage: studio.isPlaying ? "pause.fill" : "play.fill") { studio.togglePlaying() }
                 .labelStyle(.iconOnly)
@@ -27,11 +51,6 @@ struct InkBar: View {
                 .frame(width: 32, height: 32)
                 .help(studio.isPlaying ? "Stop (Space)" : "Print it again and again (Space)")
         }
-        // The inks are the only colours here.
-        .tint(.primary)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
     }
 }
 
@@ -149,7 +168,7 @@ private struct InkChooser: View {
 }
 
 private struct PaperButton: View {
-    let studio: Studio
+    let studio: Studio, showsName: Bool
     @State private var isChoosing = false
 
     var body: some View {
@@ -157,7 +176,7 @@ private struct PaperButton: View {
         Button { isChoosing = true } label: {
             HStack(spacing: 8) {
                 Rectangle().fill(Color(paper)).overlay { Rectangle().strokeBorder(.primary.opacity(0.3), lineWidth: 1) }.frame(width: 26, height: 32)
-                Text(paper.name).font(.callout.weight(.medium)).fixedSize()
+                if showsName { Text(paper.name).font(.callout.weight(.medium)).fixedSize() }
             }
             .frame(height: 40)
             .contentShape(.rect)
@@ -169,7 +188,7 @@ private struct PaperButton: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(paper.name).font(.poster(17))
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(48), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(Paper.all) { choice in
+                    ForEach(studio.isPlain ? Paper.all + Paper.dark : Paper.all) { choice in
                         Button { studio.change { $0.look.paper = choice.name } } label: {
                             Rectangle()
                                 .fill(Color(choice))
@@ -182,7 +201,7 @@ private struct PaperButton: View {
                         .accessibilityAddTraits(choice == paper ? .isSelected : [])
                     }
                 }
-                Toggle("Paper border", isOn: Binding { studio.look.hasBorder } set: { hasBorder in studio.change { $0.look.hasBorder = hasBorder } })
+                Toggle("Paper border", isOn: Binding { studio.look.hasBorder } set: { hasBorder in studio.change { $0.look.hasBorder = hasBorder } }).tint(.gray)
             }
             .padding(16)
         }
@@ -202,7 +221,6 @@ private struct CoarsenessSlider: View {
         } onEditingChanged: { $0 ? studio.beginChange() : studio.endChange() }
         .labelsHidden()
         .controlSize(.small)
-        .frame(width: 130)
         .help("From fine to coarse")
     }
 }

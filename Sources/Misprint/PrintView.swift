@@ -8,6 +8,7 @@ struct Impression {
     var stencils: Press.Stencils, look: Look, sheet: Sheet
     var frame = Loop.Frame.still
     var highlight: Highlight?
+    var caption: Caption?
 }
 
 /// What someone does with the pointer or the keyboard on a print.
@@ -52,6 +53,7 @@ struct PrintView: NSViewRepresentable {
 
     final class Canvas: MTKView {
         var press: Press?, impression: Impression?
+        private var words: Lettering?
         var onTouch: (Touch) -> Bool = { _ in false }
 
         override var acceptsFirstResponder: Bool { true }
@@ -65,7 +67,8 @@ struct PrintView: NSViewRepresentable {
 
         override func draw(_ dirtyRect: NSRect) {
             guard let press, let impression, let target = currentRenderPassDescriptor, let drawable = currentDrawable, let commands = press.commands() else { return }
-            press.print(impression.stencils, impression.look, on: impression.sheet, frame: impression.frame, highlight: impression.highlight, into: target, commands)
+            words = press.label(impression.caption, impression.look, on: impression.sheet, width: Int(drawableSize.width), reusing: words)
+            press.print(impression.stencils, impression.look, on: impression.sheet, frame: impression.frame, highlight: impression.highlight, label: words, into: target, commands)
             commands.commit()
             commands.waitUntilScheduled()
             drawable.present()

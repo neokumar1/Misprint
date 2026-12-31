@@ -17,6 +17,7 @@ struct StudioToolbar: ToolbarContent {
             ToolbarItem(placement: .navigation) {
                 FormatPicker(studio: studio).pickerStyle(.menu).help("The shape of the sheet")
             }
+            ToolbarItem(placement: .navigation) { DetailsButton(studio: studio) }
             if studio.isSaving || studio.notice != nil {
                 ToolbarItem(placement: .principal) { NoticeView(studio: studio) }
             }
@@ -76,10 +77,14 @@ private struct SaveButtons: View {
 
     var body: some View {
         Button("Picture…") { studio.save(.picture) }.keyboardShortcut("s")
-        Button("Video Loop…") { studio.save(.video) }.keyboardShortcut("s", modifiers: [.command, .shift])
-        Button("GIF Loop…") { studio.save(.gif) }.keyboardShortcut("s", modifiers: [.command, .option])
-        Divider()
-        Button("Huge Picture, \(Export.largest) Pixels…") { studio.save(.picture, long: Export.largest) }
+        Group {
+            Button("Video Loop…") { studio.save(.video) }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Button("GIF Loop…") { studio.save(.gif) }.keyboardShortcut("s", modifiers: [.command, .option])
+            Divider()
+            Button("Huge Picture, \(Export.largest) Pixels…") { studio.save(.picture, long: Export.largest) }
+        }
+        // A plain photo doesn't move, and it wouldn't get any sharper.
+        .disabled(studio.isPlain)
     }
 }
 
@@ -100,15 +105,17 @@ struct StudioCommands: Commands {
             Button("Redo") { studio.undo.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!hasPrint)
         }
         CommandGroup(replacing: .pasteboard) {
-            Button("Copy Print") { studio.copy() }.keyboardShortcut("c").disabled(!hasPrint)
-            Button("Paste Photo") { studio.paste() }.keyboardShortcut("v")
+            Button("Cut") { NSApp.sendAction(#selector(NSText.cut), to: nil, from: nil) }.keyboardShortcut("x")
+            Button("Copy") { inText(#selector(NSText.copy(_:))) { if hasPrint { studio.copy() } } }.keyboardShortcut("c")
+            Button("Paste") { inText(#selector(NSText.paste)) { studio.paste() } }.keyboardShortcut("v")
+            Button("Select All") { NSApp.sendAction(#selector(NSText.selectAll), to: nil, from: nil) }.keyboardShortcut("a")
         }
         CommandMenu("Print") {
-            Button(studio.isPlaying ? "Stop" : "Play") { studio.togglePlaying() }.keyboardShortcut("p", modifiers: [.command, .option])
+            Button(studio.isPlaying ? "Stop" : "Play") { studio.togglePlaying() }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(!hasPrint || studio.isPlain)
             FormatPicker(studio: studio)
             Divider()
             Picker("Move with the Pointer", selection: $studio.picked) {
-                ForEach(Array(studio.look.plates.enumerated()), id: \.offset) { index, plate in
+                ForEach(studio.isPlain ? [] : Array(studio.look.plates.enumerated()), id: \.offset) { index, plate in
                     Text(plate.ink).tag(Int?.some(index)).keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 }
                 Text("The Photo").tag(Int?.none).keyboardShortcut("0")
@@ -116,15 +123,20 @@ struct StudioCommands: Commands {
             .pickerStyle(.inline)
             Divider()
             Group {
-                Button("Move Ink Left") { studio.nudge(x: -0.001, y: 0) }.keyboardShortcut(.leftArrow)
-                Button("Move Ink Right") { studio.nudge(x: 0.001, y: 0) }.keyboardShortcut(.rightArrow)
-                Button("Move Ink Up") { studio.nudge(x: 0, y: -0.001) }.keyboardShortcut(.upArrow)
-                Button("Move Ink Down") { studio.nudge(x: 0, y: 0.001) }.keyboardShortcut(.downArrow)
-                Button("Put Ink Back in Place") { studio.putBack() }.keyboardShortcut(.delete)
+                Button("Move Ink Left") { inText(#selector(NSResponder.moveToLeftEndOfLine)) { studio.nudge(x: -0.001, y: 0) } }.keyboardShortcut(.leftArrow)
+                Button("Move Ink Right") { inText(#selector(NSResponder.moveToRightEndOfLine)) { studio.nudge(x: 0.001, y: 0) } }.keyboardShortcut(.rightArrow)
+                Button("Move Ink Up") { inText(#selector(NSResponder.moveToBeginningOfDocument)) { studio.nudge(x: 0, y: -0.001) } }.keyboardShortcut(.upArrow)
+                Button("Move Ink Down") { inText(#selector(NSResponder.moveToEndOfDocument)) { studio.nudge(x: 0, y: 0.001) } }.keyboardShortcut(.downArrow)
+                Button("Put Ink Back in Place") { inText(#selector(NSResponder.deleteToBeginningOfLine)) { studio.putBack() } }.keyboardShortcut(.delete)
             }
             .disabled(studio.picked == nil)
             Divider()
-            Button("Pick Inks for This Photo") { studio.pickInksForPhoto() }.keyboardShortcut("i")
+            Button("Pick Inks for This Photo") { studio.pickInksForPhoto() }.keyboardShortcut("i").disabled(!hasPrint || studio.isPlain)
         }
+    }
+
+    /// While someone types, the usual keys belong to the text.
+    private func inText(_ command: Selector, else action: () -> Void) {
+        if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(command, to: nil, from: nil) } else { action() }
     }
 }

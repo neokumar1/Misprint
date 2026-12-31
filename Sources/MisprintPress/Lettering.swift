@@ -84,7 +84,7 @@ extension Caption {
 }
 
 /// The words of a print, drawn once for one size and then only put on.
-public struct Label: Sendable {
+public struct Lettering: Sendable {
     struct Request: Equatable { var caption: Caption, sheet: Sheet, look: Look, width: Int }
 
     let request: Request
@@ -113,13 +113,13 @@ public struct Label: Sendable {
 
 extension Press {
     /// Draws the words for a print this many pixels wide. An older label is used again if nothing about it has changed.
-    public func label(_ caption: Caption?, _ look: Look, on sheet: Sheet, width: Int, reusing old: Label? = nil) -> Label? {
+    public func label(_ caption: Caption?, _ look: Look, on sheet: Sheet, width: Int, reusing old: Lettering? = nil) -> Lettering? {
         guard let caption else { return nil }
         // Moving an ink doesn't change the words.
         var plain = look
         for index in plain.plates.indices { (plain.plates[index].x, plain.plates[index].y) = (0, 0) }
         (plain.coarseness, plain.picksInks) = (0, false)
-        let request = Label.Request(caption: caption, sheet: sheet, look: plain, width: width)
+        let request = Lettering.Request(caption: caption, sheet: sheet, look: plain, width: width)
         if let old, old.request == request { return old }
 
         // Whole pixels, so the letters stay sharp.
@@ -141,8 +141,8 @@ extension Press {
         let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: columns, height: rows, mipmapped: false)
         guard let texture = device.makeTexture(descriptor: description) else { return nil }
         texture.replace(region: MTLRegionMake2D(0, 0, columns, rows), mipmapLevel: 0, withBytes: bytes, bytesPerRow: columns * 4)
-        let colors = Label.colors(caption, look)
-        return Label(request: request, place: CGRect(x: left / scale, y: top / scale, width: Double(columns) / scale, height: Double(rows) / scale),
+        let colors = Lettering.colors(caption, look)
+        return Lettering(request: request, place: CGRect(x: left / scale, y: top / scale, width: Double(columns) / scale, height: Double(rows) / scale),
                      corner: layout.corner, first: colors.first, second: colors.second, texture: texture)
     }
 }

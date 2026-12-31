@@ -57,12 +57,21 @@ private struct PaperView: View {
         if let press = studio.press, let proof = studio.proof {
             let sheet = proof.sheet
             PrintView(press: press, impression: Impression(stencils: proof.stencils, look: proof.settings.look, sheet: sheet, frame: studio.frame.map(Loop.frame) ?? .still,
-                                                           highlight: studio.isMoving ? nil : studio.pointedAt.map { Highlight(plate: $0, fade: 0.8) }),
-                      label: "Print in \(proof.settings.look.plates.map(\.ink).formatted(.list(type: .and)))") { studio.touch($0, on: sheet) }
+                                                           highlight: studio.isMoving ? nil : studio.pointedAt.map { Highlight(plate: $0, fade: 0.8) }, caption: proof.caption),
+                      label: label(proof)) { studio.touch($0, on: sheet) }
                 .overlay { if let picked = studio.picked, studio.isMoving, studio.look.plates.indices.contains(picked) { RegisterMark(plate: studio.look.plates[picked], sheet: sheet) } }
+                .overlay {
+                    // Otherwise black paper has no edge on a dark table.
+                    if Paper.named(proof.settings.look.paper).isDark { Rectangle().strokeBorder(.primary.opacity(0.22), lineWidth: 1).allowsHitTesting(false) }
+                }
                 .aspectRatio(sheet.paper.width / sheet.paper.height, contentMode: .fit)
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
         }
+    }
+
+    private func label(_ proof: Studio.Proof) -> String {
+        let look = proof.settings.look, print = look.texture == .photo ? "Photo on \(look.paper) paper" : "Print in \(look.plates.map(\.ink).formatted(.list(type: .and)))"
+        return [print, proof.caption?.text].compactMap(\.self).joined(separator: ". ")
     }
 }
 

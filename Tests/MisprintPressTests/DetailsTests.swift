@@ -118,9 +118,9 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
         let texture = paper.isDark ? Texture.photo : .grain
         for ink in Ink.all {
             let look = Look([Plate(ink.name)], paper: paper.name, texture: texture)
-            let line = Label.colors(try #require(Caption(details(.line), for: phone)), look), card = Label.colors(try #require(Caption(details(.card), for: phone)), look)
+            let line = Lettering.colors(try #require(Caption(details(.line), for: phone)), look), card = Lettering.colors(try #require(Caption(details(.card), for: phone)), look)
             #expect(ratio(line.first.luminance, paper.light.luminance) > 7 && ratio(line.second.luminance, paper.light.luminance) >= 4.5)
-            #expect(ratio(card.first.luminance, Label.cardLuminance) >= 4.5 && ratio(card.second.luminance, Label.cardLuminance) >= 4.5)
+            #expect(ratio(card.first.luminance, Lettering.cardLuminance) >= 4.5 && ratio(card.second.luminance, Lettering.cardLuminance) >= 4.5)
         }
     }
 
@@ -134,7 +134,7 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
             let place = caption.layout(on: sheet).place, x = Int(place.minX * 800) + 5
             for y in stride(from: Int(place.midY * 800) - 40, to: Int(place.midY * 800) + 40, by: 3) {
                 let pixel = pixels[y * width + x], light = Light(Light.decoded(pixel.x), Light.decoded(pixel.y), Light.decoded(pixel.z))
-                #expect(light.luminance <= Label.cardLuminance + 0.004 && light.luminance > 0.005)
+                #expect(light.luminance <= Lettering.cardLuminance + 0.004 && light.luminance > 0.005)
             }
         }
     }

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import MisprintPress
+import SwiftUI
 import Testing
 @testable import Misprint
 
@@ -130,6 +131,77 @@ private func open(_ studio: Studio) async throws {
         #expect(sheet.photo.minX > left) // Zoomed in, so less of it is visible.
         _ = studio.touch(.doubleClick, on: sheet)
         #expect(studio.settings.crop == Crop())
+    }
+}
+
+@Suite struct DetailsTests {
+    @Test func aPlainPhotoHasNoInks() async throws {
+        let studio = makeStudio()
+        try await open(studio)
+        studio.change { $0.look.plates[0].x = 0.1 }
+        studio.togglePlaying()
+        let look = studio.look
+        studio.setTexture(.photo)
+        try await wait("It's plain") { studio.proof?.settings.look.texture == .photo }
+        #expect(studio.isPlain && !studio.isPlaying && studio.picked == nil)
+        studio.togglePlaying()
+        #expect(!studio.isPlaying, "Nothing would move")
+        let sheet = try #require(studio.proof).sheet
+        _ = studio.touch(.key(nil, "1", isLarge: false), on: sheet)
+        #expect(studio.picked == nil)
+        studio.change { $0.look.paper = "Black" }
+        try await Task.sleep(for: .milliseconds(50)) // Changes in the same moment are undone together.
+        studio.setTexture(.dots)
+        try await wait("It's printed") { studio.proof?.settings.look.texture == .dots }
+        #expect(studio.look.paper == "White" && studio.look.plates == look.plates && studio.picked == look.plates.count - 1)
+        studio.undo.undo()
+        #expect(studio.look.paper == "Black" && studio.isPlain && studio.picked == nil)
+    }
+
+    @Test func detailsStartOverWithEachPhoto() async throws {
+        let name = UUID().uuidString, studio = makeStudio(UserDefaults(suiteName: name)!)
+        try await open(studio)
+        let bare = try #require(studio.proof).sheet
+        #expect(studio.proof?.caption == nil && !studio.shot.isKnown)
+        studio.setDetails { $0.style = .line }
+        #expect(studio.proof?.caption == nil && studio.proof?.sheet == bare, "This photo says nothing, so there's no empty strip")
+        studio.setDetails { $0.camera = "Holga"; $0.photographer = "Neo"; $0.place = "Home" }
+        #expect(studio.proof?.caption?.text == "Holga, Shot by Neo, Home" && studio.proof?.sheet != bare)
+        studio.undo.undo()
+        #expect(studio.proof?.caption == nil)
+        studio.undo.redo()
+        studio.open(photo)
+        try await wait("The next photo is open") { !studio.isOpening && studio.settings.details?.camera == "" }
+        #expect(studio.details.style == .line && studio.details.photographer == "Neo" && studio.details.place == "")
+        let later = makeStudio(UserDefaults(suiteName: name)!)
+        #expect(later.details.photographer == "Neo" && later.details.place == "")
+    }
+
+    @Test func oldSettingsCanStillBeRead() throws {
+        let old = #"{"look":{"plates":[{"ink":"Leaf","x":0,"y":0}],"paper":"Fog","texture":"dots","coarseness":0.3,"hasBorder":true,"picksInks":false},"format":"story","crop":{"x":0.5,"y":0.5,"zoom":1}}"#
+        let settings = try JSONDecoder().decode(Settings.self, from: Data(old.utf8))
+        #expect(settings.look.paper == "Fog" && settings.details == nil)
+    }
+
+    @Test func theBarFitsTheSmallestWindow() async throws {
+        let studio = makeStudio()
+        try await open(studio)
+        studio.change { $0.look.plates = ["Sunflower", "Burgundy", "Hot Pink", "Crimson"].map { Plate($0) }; $0.look.paper = "Newsprint" }
+        for picked in 0..<4 {
+            studio.picked = picked
+            let tight = NSHostingView(rootView: InkBar(studio: studio, isAlwaysTight: true).fixedSize())
+            #expect(tight.fittingSize.width <= 860 - 24, "\(tight.fittingSize.width)")
+        }
+    }
+
+    @Test func arrowsMoveThePhotoWhenNoInkIsPicked() async throws {
+        let studio = makeStudio()
+        try await open(studio)
+        studio.change { $0.format = .square }
+        studio.picked = nil
+        let sheet = try #require(studio.proof).sheet, look = studio.look
+        #expect(studio.touch(.key(.leftArrow, "", isLarge: true), on: sheet) && studio.settings.crop.x > 0.5)
+        #expect(studio.touch(.key(nil, "+", isLarge: false), on: sheet) && studio.settings.crop.zoom > 1 && studio.look == look)
     }
 }
 

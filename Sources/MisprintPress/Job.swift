@@ -25,7 +25,7 @@ struct Job {
     /// Each ink starts its pattern somewhere else, so inks mix instead of always landing on each other.
     private static let starts: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(3, 5), SIMD2(6, 2), SIMD2(1, 7)]
 
-    init(_ look: Look, on sheet: Sheet, pixel: Double, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Label? = nil) {
+    init(_ look: Look, on sheet: Sheet, pixel: Double, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Lettering? = nil) {
         func pair(_ point: CGPoint) -> SIMD2<Float> { SIMD2(Float(point.x), Float(point.y)) }
         func pair(_ size: CGSize) -> SIMD2<Float> { SIMD2(Float(size.width), Float(size.height)) }
         let stock = Paper.named(look.paper)

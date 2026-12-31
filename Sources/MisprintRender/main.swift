@@ -86,6 +86,10 @@ case "time" where arguments.count == 2:
     for look in [NamedLook.included[0], .included[1], .included[6]] {
         let stencils = try time("Split for \(look.name)") { try press.split(loaded, for: look.look) }, sheet = Sheet(photo: photo.aspect), long = Int(min(3200, 2000 * max(sheet.paper.width / sheet.paper.height, 1))) // What fits a 16-inch MacBook Pro.
         let times = try (0..<60).map { _ in try press.printingTime(stencils, look.look, on: sheet, long: long) }.sorted()
+        var details = Details(style: .card)
+        (details.camera, details.photographer, details.place) = ("Any Camera", "Somebody", "Somewhere")
+        let caption = Caption(details, for: photo.shot), card = try (0..<60).map { _ in try press.printingTime(stencils, look.look, on: sheet, caption: caption, long: long) }.sorted()
+        print("  the same with a card".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", card[30] * 1000, card[59] * 1000))
         print("Print \(look.name), \(long) pixels".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", times[30] * 1000, times[59] * 1000))
     }
     _ = try time("Save a picture of 3840 pixels") { try Export.png(press.picture(press.split(loaded, for: NamedLook.included[0].look), NamedLook.included[0].look, on: Sheet(photo: photo.aspect), long: 3840)) }

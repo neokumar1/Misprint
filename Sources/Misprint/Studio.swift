@@ -9,6 +9,8 @@ struct Settings: Codable, Equatable {
     var look: Look
     var format = Format.original
     var crop = Crop()
+    /// Optional, so settings from before there were details can still be read.
+    var details: Details?
 
     static let first = Settings(look: Look([Plate("Blue"), Plate("Hot Pink", x: 0.006, y: 0.004), Plate("Yellow", x: -0.004, y: 0.003)], picksInks: true))
 }
@@ -18,8 +20,9 @@ struct Settings: Codable, Equatable {
 final class Studio {
     /// A photo split into inks, together with the settings it was split for.
     struct Proof {
-        var stencils: Press.Stencils, settings: Settings
-        var sheet: Sheet { Sheet(photo: stencils.aspect, format: settings.format, crop: settings.crop, hasBorder: settings.look.hasBorder) }
+        var stencils: Press.Stencils, settings: Settings, shot: Shot
+        var caption: Caption? { settings.details.flatMap { Caption($0, for: shot) } }
+        var sheet: Sheet { Sheet(photo: stencils.aspect, format: settings.format, crop: settings.crop, hasBorder: settings.look.hasBorder, caption: caption) }
     }
 
     private(set) var press: Press?
@@ -60,12 +63,17 @@ final class Studio {
         settings = defaults.data(forKey: "settings").flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? .first
         savedLooks = defaults.data(forKey: "looks").flatMap { try? JSONDecoder().decode([NamedLook].self, from: $0) } ?? []
         settings.crop = Crop()
+        settings.details = settings.details?.forNextPhoto
         do { press = try Press() } catch { problem = error.localizedDescription }
     }
 
     struct Notice: Equatable { var text: String, file: URL? }
 
     var look: Look { settings.look }
+    var details: Details { settings.details ?? Details() }
+    var shot: Shot { proof?.shot ?? Shot() }
+    /// Whether the photo is left as it is.
+    var isPlain: Bool { look.texture == .photo }
     var isPlaying: Bool { frame != nil }
 
     // MARK: Opening
@@ -90,7 +98,7 @@ final class Studio {
             let result = await Task.detached { () -> Result<(Photo, Press.Loaded, Press.Loaded, [Ink]?), any Error> in
                 Result {
                     let photo = try read()
-                    let inks = settings.look.picksInks ? photo.inks(count: settings.look.plates.count, on: .named(settings.look.paper)) : nil
+                    let inks = settings.look.picksInks && settings.look.texture != .photo ? photo.inks(count: settings.look.plates.count, on: .named(settings.look.paper)) : nil
                     return (photo, try press.load(photo), try press.load(photo.small(480)), inks)
                 }
             }.value
@@ -101,9 +109,10 @@ final class Studio {
                 (self.photo, self.loaded, self.small) = (photo, loaded, small)
                 undo.removeAllActions()
                 self.settings.crop = Crop()
+                self.settings.details = self.settings.details?.forNextPhoto
                 if let inks { use(inks) }
                 // The brightest ink is the most fun to drag, so it's ready to be grabbed.
-                picked = self.settings.look.plates.count - 1
+                picked = isPlain ? nil : self.settings.look.plates.count - 1
                 split()
             case .failure(let error): problem = error.localizedDescription
             }
@@ -149,16 +158,22 @@ final class Studio {
     }
 
     private func settingsChanged() {
-        if let picked, picked >= look.plates.count { self.picked = look.plates.isEmpty ? nil : look.plates.count - 1 }
+        if isPlain {
+            // There's nothing to move but the photo, and nothing to play.
+            picked = nil
+            pointedAt = nil
+            if isPlaying { stop() }
+        } else if let picked, picked >= look.plates.count { self.picked = look.plates.count - 1 }
         guard let shown = proof?.settings else { return }
-        if shown.look.plates.map(\.ink) == look.plates.map(\.ink), shown.look.paper == look.paper, splitting == nil { proof?.settings = settings } else { split() }
+        let isSplit = isPlain ? shown.look.texture == .photo : shown.look.texture != .photo && shown.look.plates.map(\.ink) == look.plates.map(\.ink) && shown.look.paper == look.paper
+        if isSplit, splitting == nil { proof?.settings = settings } else { split() }
     }
 
     private func save() { defaults.set(try? JSONEncoder().encode(settings), forKey: "settings") }
 
     /// Splits the photo into the current inks. Until that's done, the last proof stays on screen.
     private func split() {
-        guard let press, let loaded else { return }
+        guard let press, let loaded, let photo else { return }
         splitting?.cancel()
         let look = look
         splitting = Task {
@@ -166,9 +181,29 @@ final class Studio {
             guard !Task.isCancelled else { return }
             splitting = nil
             switch result {
-            case .success(let stencils): proof = Proof(stencils: stencils, settings: settings)
+            case .success(let stencils): proof = Proof(stencils: stencils, settings: settings, shot: photo.shot)
             case .failure(let error): problem = error.localizedDescription
             }
+        }
+    }
+
+    // MARK: Texture and details
+
+    func setTexture(_ texture: Texture) {
+        guard texture != look.texture else { return }
+        change { settings in
+            settings.look.texture = texture
+            // See-through inks can't be seen on a dark paper.
+            if texture != .photo, Paper.named(settings.look.paper).isDark { settings.look.paper = "White" }
+        }
+        if !isPlain, picked == nil { picked = look.plates.count - 1 }
+    }
+
+    func setDetails(_ edit: (inout Details) -> Void) {
+        change { settings in
+            var details = settings.details ?? Details()
+            edit(&details)
+            settings.details = details
         }
     }
 
@@ -222,7 +257,7 @@ final class Studio {
 
     func use(_ look: Look) {
         change { $0.look = look }
-        picked = look.plates.count - 1
+        picked = isPlain ? nil : look.plates.count - 1
     }
 
     /// Saves the current look. One with the same name is replaced.
@@ -270,7 +305,7 @@ final class Studio {
         isSaving = true
         defer { isSaving = false }
         let long = long ?? Export.long(kind, proof.settings.format)
-        return try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, long: long, named: "Misprint") }.value
+        return try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, caption: proof.caption, long: long, named: "Misprint") }.value
     }
 
     // MARK: Playing
@@ -280,6 +315,7 @@ final class Studio {
     }
 
     private func play() {
+        guard !isPlain else { return }
         frame = 0
         playing = Task {
             while !Task.isCancelled {
