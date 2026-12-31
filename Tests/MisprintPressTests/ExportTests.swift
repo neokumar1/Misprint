@@ -21,6 +21,18 @@ import Testing
         #expect((after[kCGImagePropertyProfileName] as? String)?.contains("sRGB") == true)
     }
 
+    @Test func leftoversOlderThanADayAreRemoved() throws {
+        let files = FileManager.default
+        try files.createDirectory(at: Export.folder, withIntermediateDirectories: true)
+        let old: URL = Export.folder.appending(path: UUID().uuidString), recent: URL = Export.folder.appending(path: UUID().uuidString)
+        try files.createDirectory(at: old, withIntermediateDirectories: true)
+        try files.createDirectory(at: recent, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: old); try? files.removeItem(at: recent) }
+        try files.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90000)], ofItemAtPath: old.path)
+        Export.removeLeftovers()
+        #expect(!files.fileExists(atPath: old.path) && files.fileExists(atPath: recent.path))
+    }
+
     @Test func aFailedFileLeavesNothingBehind() async throws {
         /// Other tests make files at the same time, and theirs are only empty for a moment.
         func empty() -> Set<String> {

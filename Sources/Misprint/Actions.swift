@@ -11,13 +11,18 @@ extension Studio {
     func open(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                Task { @MainActor in self.open(url) }
+            _ = provider.loadObject(ofClass: URL.self) { url, error in
+                Task { @MainActor in
+                    if let url { self.open(url) }
+                    else { self.problem = (error ?? Photo.Problem.unreadable).localizedDescription }
+                }
             }
         } else {
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                Task { @MainActor in self.open(data ?? Data()) }
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
+                Task { @MainActor in
+                    if let data { self.open(data) }
+                    else { self.problem = (error ?? Photo.Problem.unreadable).localizedDescription }
+                }
             }
         }
         return true
@@ -26,7 +31,7 @@ extension Studio {
     func open(_ item: PhotosPickerItem) {
         chosenPhoto = nil
         open {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { throw NotHandedOver() }
+            guard let data = try await item.loadTransferable(type: Data.self) else { throw NotHandedOver() }
             return try Photo(data)
         }
     }
@@ -51,8 +56,11 @@ extension Studio {
         guard proof != nil else { return }
         work { [self] in
             guard let file = try await export(.picture) else { return }
-            let data = try Data(contentsOf: file)
-            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            let data: Data = try await Task.detached { () -> Data in
+                let data = try Data(contentsOf: file)
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                return data
+            }.value
             pasteboard.clearContents()
             pasteboard.setData(data, forType: .png)
             show("Copied")
@@ -70,18 +78,18 @@ extension Studio {
     func save(_ kind: Export.Kind, long: Int? = nil, to place: URL) {
         work { [self] in
             guard let file = try await export(kind, long: long) else { return }
-            try Self.move(file, to: place)
+            try await Task.detached { () -> Void in try Self.move(file, to: place) }.value
             show("Saved", file: place)
         }
     }
 
     /// The old file is only gone once the new one is complete, on any disk.
-    static func move(_ file: URL, to place: URL) throws {
+    nonisolated static func move(_ file: URL, to place: URL) throws {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         try Data(contentsOf: file, options: .mappedIfSafe).write(to: place, options: .atomic)
     }
 
-    /// The print as a file for another app. It's only made once it's dropped there. The other app may read it much later, so it stays until Misprint is opened again.
+    /// The print as a file for another app. It's only made once it's dropped there. The other app may read it later, so leftovers stay for a day.
     func dragged() -> NSItemProvider {
         let provider = NSItemProvider()
         provider.suggestedName = "Misprint"

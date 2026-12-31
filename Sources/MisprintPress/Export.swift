@@ -111,8 +111,17 @@ public enum Export {
     /// Where files are made, each in a folder of its own.
     static let folder = URL.temporaryDirectory.appending(path: "Misprint prints")
 
-    /// Deletes files that were dragged into another app last time. That app has its own copy by now.
-    public static func removeLeftovers() { try? FileManager.default.removeItem(at: folder) }
+    /// Deletes prints older than a day. A file dragged into another app may still be read until then.
+    public static func removeLeftovers() {
+        let files = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        guard let items: [URL] = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys) else { return }
+        let cutoff: Date = Date(timeIntervalSinceNow: -86400)
+        for item in items {
+            let modified: Date = (try? item.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? Date.distantPast
+            if modified < cutoff { try? files.removeItem(at: item) }
+        }
+    }
 
     /// Makes a file and returns where it is. It stays there until someone moves it.
     public static func file(_ kind: Kind, _ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int, named name: String) async throws -> URL {
