@@ -218,12 +218,12 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
     @Test func areKeptWhileAnInkMoves() throws {
         let caption = try #require(Caption(details(.card), for: phone)), sheet = Sheet(photo: 1)
         var look = Look([Plate("Blue")])
-        let label = try #require(press.label(caption, look, on: sheet, width: 500))
+        let label = try #require(try press.label(caption, look, on: sheet, width: 500))
         look.plates[0].x = 0.1
-        #expect(press.label(caption, look, on: sheet, width: 500, reusing: label)?.texture === label.texture)
-        #expect(press.label(caption, look, on: sheet, width: 501, reusing: label)?.texture !== label.texture)
+        #expect(try press.label(caption, look, on: sheet, width: 500, reusing: label)?.texture === label.texture)
+        #expect(try press.label(caption, look, on: sheet, width: 501, reusing: label)?.texture !== label.texture)
         look.plates[0].ink = "Yellow"
-        #expect(press.label(caption, look, on: sheet, width: 500, reusing: label)?.texture !== label.texture)
+        #expect(try press.label(caption, look, on: sheet, width: 500, reusing: label)?.texture !== label.texture)
     }
 }
 

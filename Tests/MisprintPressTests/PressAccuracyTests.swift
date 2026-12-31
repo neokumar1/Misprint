@@ -16,4 +16,14 @@ import Testing
         #expect(abs(average - Float(188) / 255) < Float(20) / 255)
         #expect(average > Float(160) / 255)
     }
+
+    @Test func aRequestedCaptionThatCannotBeDrawnThrows() throws {
+        var details = Details(style: .centered)
+        details.type("Neo", for: .photographer)
+        let caption = try #require(Caption(details, for: Shot()))
+        let look = Look([Plate("Black")], paper: "White", texture: .photo)
+        let sheet = Sheet(photo: 1, caption: caption)
+        #expect(throws: Press.Problem.self) { try press.label(caption, look, on: sheet, width: 0) }
+        #expect(try press.label(nil, look, on: sheet, width: 0) == nil)
+    }
 }

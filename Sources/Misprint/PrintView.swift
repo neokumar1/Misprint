@@ -67,7 +67,7 @@ struct PrintView: NSViewRepresentable {
 
         override func draw(_ dirtyRect: NSRect) {
             guard let press, let impression, let target = currentRenderPassDescriptor, let drawable = currentDrawable, let commands = press.commands() else { return }
-            words = press.label(impression.caption, impression.look, on: impression.sheet, width: Int(drawableSize.width), reusing: words)
+            do { words = try press.label(impression.caption, impression.look, on: impression.sheet, width: Int(drawableSize.width), reusing: words) } catch { return }
             press.print(impression.stencils, impression.look, on: impression.sheet, frame: impression.frame, highlight: impression.highlight, label: words, into: target, commands)
             commands.commit()
             commands.waitUntilScheduled()
