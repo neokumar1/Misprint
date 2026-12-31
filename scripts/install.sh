@@ -8,7 +8,9 @@ if [[ -e /Applications/Misprint.app && $(/usr/libexec/PlistBuddy -c "Print CFBun
     exit 1
 fi
 osascript -e 'if application id "io.github.neokumar1.Misprint" is running then tell application id "io.github.neokumar1.Misprint" to quit' >/dev/null 2>&1 || true
-for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq Misprint || break; sleep 0.3; done
+# It finishes a file that's being saved first.
+for _ in {1..60}; do pgrep -xq Misprint || break; sleep 0.3; done
+if pgrep -xq Misprint; then echo "Misprint is still open. Quit it and try again." >&2; exit 1; fi
 rm -rf /Applications/Misprint.app
 ditto build/Misprint.app /Applications/Misprint.app
 # Now and then macOS is still busy with the old one.
