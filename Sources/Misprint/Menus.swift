@@ -10,9 +10,12 @@ struct StudioToolbar: ToolbarContent {
             ToolbarItemGroup(placement: .navigation) {
                 Button("Open", systemImage: "photo.badge.plus") { studio.isChoosingFile = true }
                     .help("Open another photo (⌘O)")
-                Button("Looks", systemImage: "square.grid.2x2") { isChoosingLook = true }
-                    .help("Looks to start from, and your own")
-                    .popover(isPresented: $isChoosingLook, arrowEdge: .bottom) { LookChooser(studio: studio) }
+                // A look that's saved in the tour would be gone after it.
+                if !studio.isSample {
+                    Button("Looks", systemImage: "square.grid.2x2") { isChoosingLook = true }
+                        .help("Looks to start from, and your own")
+                        .popover(isPresented: $isChoosingLook, arrowEdge: .bottom) { LookChooser(studio: studio) }
+                }
             }
             ToolbarItem(placement: .navigation) {
                 FormatPicker(studio: studio).pickerStyle(.menu).help("The shape of the sheet")
@@ -88,8 +91,16 @@ private struct SaveButtons: View {
     }
 }
 
+/// Misprint has no internet access, so these open in the browser.
+enum Help {
+    static let page = URL(string: "https://github.com/neokumar1/Misprint#help")!
+    static let keys = URL(string: "https://github.com/neokumar1/Misprint#keys")!
+    static let questions = URL(string: "https://github.com/neokumar1/Misprint/issues/new/choose")!
+}
+
 struct StudioCommands: Commands {
     @Bindable var studio: Studio
+    let tour: Tour
 
     var body: some Commands {
         let hasPrint = studio.proof != nil
@@ -132,6 +143,13 @@ struct StudioCommands: Commands {
             .disabled(studio.picked == nil)
             Divider()
             Button("Pick Inks for This Photo") { studio.pickInksForPhoto() }.keyboardShortcut("i").disabled(!hasPrint || studio.isPlain)
+        }
+        CommandGroup(replacing: .help) {
+            Button("Misprint Help") { NSWorkspace.shared.open(Help.page) }
+            Button("Keyboard Shortcuts") { NSWorkspace.shared.open(Help.keys) }
+            Button("Show Me Around") { Task { await tour.begin() } }.disabled(tour.sample != nil)
+            Divider()
+            Button("Ask a Question or Report a Problem…") { NSWorkspace.shared.open(Help.questions) }
         }
     }
 

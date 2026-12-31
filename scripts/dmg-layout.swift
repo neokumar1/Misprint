@@ -1,4 +1,4 @@
-// Arranges the installer's window: Misprint on the left, Applications on the right, an arrow between them.
+// Arranges the installer's window: Misprint on the left, Applications on the right, the printed arrow between them.
 //
 //   scripts/swift.sh scripts/dmg-layout.swift <the open disk>
 //
@@ -8,50 +8,8 @@
 import AppKit
 
 let window = CGSize(width: 640, height: 400), iconSize = 128.0
-let places = ["Misprint.app": CGPoint(x: 168, y: 190), "Applications": CGPoint(x: 472, y: 190)]
+let places = ["Misprint.app": CGPoint(x: 168, y: 160), "Applications": CGPoint(x: 472, y: 160)]
 let picture = ".background.tiff"
-
-// MARK: - The picture
-
-/// Finder writes the names in black or in white, depending on the Mac's appearance and the version
-/// of macOS. At this brightness both can be read (about 4.5:1), so only the hue changes.
-func background(_ across: Double) -> CGColor {
-    let brightness = 0.18
-    var color = NSColor.black
-    func light(_ value: CGFloat) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
-    var low = 0.0, high = 1.0
-    for _ in 0..<20 {
-        let middle = (low + high) / 2
-        color = NSColor(hue: 0.60 + 0.05 * across, saturation: 0.30, brightness: middle, alpha: 1).usingColorSpace(.sRGB)!
-        let luminance = 0.2126 * light(color.redComponent) + 0.7152 * light(color.greenComponent) + 0.0722 * light(color.blueComponent)
-        if luminance < brightness { low = middle } else { high = middle }
-    }
-    return color.cgColor
-}
-
-func draw(scale: Int) -> NSBitmapImageRep {
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(window.width) * scale, pixelsHigh: Int(window.height) * scale, bitsPerSample: 8,
-                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        .retagging(with: .sRGB)!
-    rep.size = window
-    let context = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
-    let steps = stride(from: 0.0, through: 1, by: 0.05).map { $0 }
-    let hues = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: steps.map(background) as CFArray, locations: steps.map { CGFloat($0) })!
-    context.drawLinearGradient(hues, start: CGPoint(x: 0, y: window.height), end: CGPoint(x: window.width, y: 0), options: [])
-
-    let middle = CGPoint(x: window.width / 2, y: window.height - 190)
-    context.setLineCap(.round)
-    context.setLineJoin(.round)
-    context.setLineWidth(5)
-    context.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
-    context.move(to: CGPoint(x: middle.x - 40, y: middle.y))
-    context.addLine(to: CGPoint(x: middle.x + 40, y: middle.y))
-    context.move(to: CGPoint(x: middle.x + 18, y: middle.y + 22))
-    context.addLine(to: CGPoint(x: middle.x + 40, y: middle.y))
-    context.addLine(to: CGPoint(x: middle.x + 18, y: middle.y - 22))
-    context.strokePath()
-    return rep
-}
 
 // MARK: - Finder's records
 
@@ -190,9 +148,10 @@ func store(_ records: [Record]) -> Data {
 
 guard CommandLine.arguments.count == 2 else { fatalError("Usage: dmg-layout.swift <the open disk>") }
 let disk = URL(filePath: CommandLine.arguments[1])
-let image = NSImage(size: window)
-[1, 2].forEach { image.addRepresentation(draw(scale: $0)) }
-try image.tiffRepresentation(using: .lzw, factor: 0)!.write(to: disk.appending(path: picture))
+// Printed by Misprint itself: make installer
+let print = NSBitmapImageRep(data: try Data(contentsOf: URL(filePath: "Support/installer.png")))!
+print.size = window
+try print.tiffRepresentation(using: .lzw, factor: 0)!.write(to: disk.appending(path: picture))
 
 let bars = ["ShowPathbar", "ShowSidebar", "ShowStatusBar", "ShowTabView", "ShowToolbar", "ContainerShowSidebar"]
 var frame: [String: Any] = Dictionary(uniqueKeysWithValues: bars.map { ($0, false) })

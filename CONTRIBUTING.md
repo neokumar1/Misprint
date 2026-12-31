@@ -14,7 +14,7 @@ make pictures   # prints the README's pictures again
 |---|---|
 | `Sources/MisprintPress` | Inks, splitting a photo into them, the GPU press, camera details, and the files. No windows |
 | `Sources/Misprint` | The app: the print, the ink bar, looks and menus |
-| `Sources/MisprintRender` | For developers: prints, timings, the README's pictures and the icon |
+| `Sources/MisprintRender` | For developers: prints, timings, the README's pictures, the icon and the installer's background |
 
 ## How a print is made
 

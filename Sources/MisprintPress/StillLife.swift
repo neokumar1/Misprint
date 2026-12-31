@@ -1,8 +1,16 @@
 import CoreGraphics
-import MisprintPress
 
-/// A photo that isn't one: three pieces of fruit, drawn here, so the README can show prints that belong to nobody else.
-func stillLife(width: Int = 1500, height: Int = 1200) -> CGImage {
+extension Photo {
+    /// A photo that isn't one: three pieces of fruit, drawn here. The tour prints it, and so does the README, because it belongs to nobody else.
+    public static func stillLife() throws -> Photo {
+        // Nobody took it, so the details are made up.
+        var shot = Shot()
+        (shot.camera, shot.iso, shot.focalLength, shot.aperture, shot.time) = ("Any Camera", "ISO 100", "50 mm", "f/2.8", "1/125 s")
+        return try Photo(drawing(width: 1500, height: 1200), longest: longest, shot: shot)
+    }
+}
+
+private func drawing(width: Int, height: Int) -> CGImage {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     context.scaleBy(x: Double(width) / 1500, y: Double(height) / 1200)

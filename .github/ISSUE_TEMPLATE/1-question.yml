@@ -1,0 +1,11 @@
+name: A question or an idea
+description: Something you can't find, or something Misprint should do.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know, or to do?
+      description: You can drag a picture in here. Everything on this page is public.
+    validations:
+      required: true

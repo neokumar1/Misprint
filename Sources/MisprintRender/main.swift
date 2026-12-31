@@ -14,6 +14,8 @@ import UniformTypeIdentifiers
 //       Makes the prints for the README, from a drawing.
 //   MisprintRender icon <folder.iconset>
 //       Draws the app's icon in every size. Then: iconutil -c icns <folder.iconset> -o Support/Misprint.icns
+//   MisprintRender installer <picture.png>
+//       Prints what's behind the icons in the installer's window.
 //   MisprintRender time <photo>
 //       Measures every step from the file to the print.
 //   MisprintRender looks <photo> <folder>
@@ -27,7 +29,7 @@ func save(_ image: CGImage, _ url: URL) {
 }
 
 func explain() -> Never {
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>")
+    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>\n       MisprintRender installer <picture.png>")
     exit(1)
 }
 
@@ -90,7 +92,7 @@ case "details" where arguments.count == 3:
         }
     }
 case "pictures" where arguments.count == 2:
-    let press = try Press(), photo = try Photo(stillLife()), loaded = try press.load(photo), folder = URL(filePath: arguments[1])
+    let press = try Press(), photo = try Photo.stillLife(), loaded = try press.load(photo), folder = URL(filePath: arguments[1])
     save(photo.image, folder.appending(path: "photo.png"))
     func jpeg(_ image: CGImage, _ name: String) {
         let file = CGImageDestinationCreateWithURL(folder.appending(path: name) as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
@@ -110,14 +112,11 @@ case "pictures" where arguments.count == 2:
         moved.plates[1].move(x: away * 0.11, y: away * 0.06)
         return try press.picture(stencils, moved, on: Sheet(photo: photo.aspect), long: 640)
     }).write(to: folder.appending(path: "drag.gif"))
-    // Made-up details, because nobody took this photo.
-    var shot = Shot()
-    (shot.camera, shot.iso, shot.focalLength, shot.aperture, shot.time) = ("Any Camera", "ISO 100", "50 mm", "f/2.8", "1/125 s")
     for (style, texture, paper) in [(Details.Style.centered, Texture.photo, "White"), (.line, .photo, "White"), (.card, .photo, "Black")] {
         var details = Details(style: style), look = look
         if style != .centered { details.type("Your Name", for: .photographer); details.type("Your Town", for: .place) }
         (look.texture, look.paper) = (texture, paper)
-        let caption = Caption(details, for: shot)
+        let caption = Caption(details, for: photo.shot)
         jpeg(try press.picture(press.split(loaded, for: look), look, on: Sheet(photo: photo.aspect, caption: caption), caption: caption, long: 1100), "details-\(style).jpg")
     }
 case "icon" where arguments.count == 2:
@@ -127,6 +126,7 @@ case "icon" where arguments.count == 2:
         save(try icon(press, pixels: size), folder.appending(path: "icon_\(size)x\(size).png"))
         save(try icon(press, pixels: size * 2), folder.appending(path: "icon_\(size)x\(size)@2x.png"))
     }
+case "installer" where arguments.count == 2: save(try installer(Press()), URL(filePath: arguments[1]))
 case "time" where arguments.count == 2:
     func time<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
         let started = ContinuousClock.now, result = try work()

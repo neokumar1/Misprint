@@ -1,4 +1,4 @@
-.PHONY: app try test pictures icon release install clean
+.PHONY: app try test pictures icon installer release install clean
 
 app: ## Build build/Misprint.app
 	@scripts/bundle.sh
@@ -16,6 +16,9 @@ pictures: ## Print the README's pictures again
 icon: ## Make the app icon again after changing it
 	@scripts/swift.sh run -c release MisprintRender icon build/Misprint.iconset
 	@iconutil -c icns build/Misprint.iconset -o Support/Misprint.icns
+
+installer: ## Print what's behind the icons in the installer again
+	@scripts/swift.sh run -c release MisprintRender installer Support/installer.png
 
 release: ## Make build/release/Misprint.dmg
 	@scripts/release.sh

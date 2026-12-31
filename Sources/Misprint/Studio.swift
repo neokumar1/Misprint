@@ -36,6 +36,8 @@ final class Studio {
     /// How many files are being made. The app waits for them before it quits.
     private var jobs = 0
     var isSaving: Bool { jobs > 0 }
+    /// How many files were made, whether they were saved, copied or dragged out.
+    private(set) var exports = 0
     private(set) var savedLooks: [NamedLook]
     var isChoosingFile = false
     var isChoosingPhoto = false
@@ -60,15 +62,18 @@ final class Studio {
     @ObservationIgnored private var hiding: Task<Void, Never>?
     /// The small copy on the GPU, for the pictures in the looks.
     @ObservationIgnored private var small: Press.Loaded?
-    @ObservationIgnored private let defaults: UserDefaults
+    /// Nothing is kept without them.
+    @ObservationIgnored private let defaults: UserDefaults?
+    /// Where photos go instead, if this studio isn't the place for them.
+    @ObservationIgnored var openElsewhere: ((@escaping @Sendable () async throws -> Photo) -> Void)?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults? = .standard, settings first: Settings = .first, press: Press? = nil) {
         self.defaults = defaults
-        settings = defaults.data(forKey: "settings").flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? .first
-        savedLooks = defaults.data(forKey: "looks").flatMap { try? JSONDecoder().decode([NamedLook].self, from: $0) } ?? []
+        settings = defaults?.data(forKey: "settings").flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? first
+        savedLooks = defaults?.data(forKey: "looks").flatMap { try? JSONDecoder().decode([NamedLook].self, from: $0) } ?? []
         settings.crop = Crop()
         settings.details = settings.details?.forNextPhoto
-        do { press = try Press() } catch { problem = error.localizedDescription }
+        do { self.press = try press ?? Press() } catch { problem = error.localizedDescription }
     }
 
     struct Notice: Equatable { var text: String, file: URL? }
@@ -79,6 +84,8 @@ final class Studio {
     /// Whether the photo is left as it is.
     var isPlain: Bool { look.texture == .photo }
     var isPlaying: Bool { frame != nil }
+    /// Whether this is only for trying things out, so nothing is kept.
+    var isSample: Bool { defaults == nil }
 
     // MARK: Opening
 
@@ -95,6 +102,7 @@ final class Studio {
 
     /// Whatever is opened last stays, however long the others take.
     func open(_ read: @escaping @Sendable () async throws -> Photo) {
+        if let openElsewhere { return openElsewhere(read) }
         guard let press else { return }
         opening?.cancel()
         isOpening = true
@@ -182,7 +190,7 @@ final class Studio {
     /// What a photo has to be split for: the inks and the paper, or nothing if it stays as it is.
     private static func recipe(_ look: Look) -> [String] { look.texture == .photo ? [] : look.plates.map(\.ink) + [look.paper] }
 
-    private func save() { defaults.set(try? JSONEncoder().encode(settings), forKey: "settings") }
+    private func save() { defaults?.set(try? JSONEncoder().encode(settings), forKey: "settings") }
 
     /// Splits the photo into the current inks. Until that's done, the last proof stays on screen.
     private func split() {
@@ -289,7 +297,7 @@ final class Studio {
         storeLooks()
     }
 
-    private func storeLooks() { defaults.set(try? JSONEncoder().encode(savedLooks), forKey: "looks") }
+    private func storeLooks() { defaults?.set(try? JSONEncoder().encode(savedLooks), forKey: "looks") }
 
     /// The photo in another look, small.
     func preview(of look: Look) async -> CGImage? {
@@ -327,7 +335,9 @@ final class Studio {
         jobs += 1
         defer { jobs -= 1 }
         let long = long ?? Export.long(kind, proof.settings.format)
-        return try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, caption: proof.caption, long: long, named: "Misprint") }.value
+        let file = try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, caption: proof.caption, long: long, named: "Misprint") }.value
+        exports += 1
+        return file
     }
 
     // MARK: Playing

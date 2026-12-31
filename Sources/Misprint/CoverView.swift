@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The empty window: the name in two inks, printed with the real press, so the first thing you can do is misprint it.
 struct CoverView: View {
-    let studio: Studio
+    let studio: Studio, tour: Tour
     @State private var stencils: Press.Stencils?
     @State private var plate = Plate("", x: 0.022, y: 0.014)
     @State private var isMoving = false
@@ -25,7 +25,9 @@ struct CoverView: View {
         }
         .ignoresSafeArea()
         // Every paper is light, so the glass on it is too, whatever the Mac's appearance.
-        .overlay(alignment: .bottom) { OpenBar(studio: studio).padding(.bottom, 28).environment(\.colorScheme, .light) }
+        .overlay(alignment: .bottom) {
+            Group { if tour.isNew { WelcomeBar(tour: tour) } else { OpenBar(studio: studio) } }.padding(.bottom, 28).environment(\.colorScheme, .light)
+        }
     }
 
     /// The app wears the inks that are loaded, its own name included. It's always a print on light paper, even if the last thing was a plain photo on black.
@@ -49,17 +51,40 @@ struct CoverView: View {
 }
 
 private struct OpenBar: View {
-    @Bindable var studio: Studio
+    let studio: Studio
+
+    var body: some View {
+        CoverBar(title: "Open a Photo") { studio.isChoosingFile = true } others: {
+            Button("From Photos…") { studio.isChoosingPhoto = true }.buttonStyle(.plain)
+            Text("or drop one, or paste it").foregroundStyle(Color.primary.opacity(0.7))
+        }
+    }
+}
+
+/// The very first start.
+private struct WelcomeBar: View {
+    let tour: Tour
+
+    var body: some View {
+        CoverBar(title: "Show Me How") { Task { await tour.begin() } } others: {
+            Text("Four quick steps on a sample picture").foregroundStyle(Color.primary.opacity(0.7))
+            Button("Skip") { tour.finish() }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
+        }
+    }
+}
+
+private struct CoverBar<Others: View>: View {
+    let title: String, action: () -> Void
+    @ViewBuilder let others: Others
 
     var body: some View {
         HStack(spacing: 16) {
-            Button { studio.isChoosingFile = true } label: {
-                Text("Open a Photo").font(.poster(13)).foregroundStyle(.white).padding(.horizontal, 18).frame(height: 40).background(.black, in: .capsule)
+            Button(action: action) {
+                Text(title).font(.poster(13)).fixedSize().foregroundStyle(.white).padding(.horizontal, 18).frame(height: 40).background(.black, in: .capsule)
             }
             .buttonStyle(BlockButtonStyle())
             .keyboardShortcut(.defaultAction)
-            Button("From Photos…") { studio.isChoosingPhoto = true }.buttonStyle(.plain)
-            Text("or drop one, or paste it").foregroundStyle(.secondary)
+            others
         }
         .padding(.leading, 8)
         .padding(.trailing, 22)

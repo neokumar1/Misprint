@@ -4,16 +4,17 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct StudioView: View {
-    @Bindable var studio: Studio
+    let tour: Tour
     @State private var isTargeted = false
 
     var body: some View {
+        @Bindable var studio = tour.studio
         ZStack {
             Color.table.ignoresSafeArea()
             if studio.proof != nil {
-                ProofView(studio: studio)
+                ProofView(studio: studio, tour: tour)
             } else {
-                CoverView(studio: studio)
+                CoverView(studio: studio, tour: tour)
             }
             if studio.isOpening { ProgressView().controlSize(.large) }
         }
@@ -29,13 +30,15 @@ struct StudioView: View {
         .photosPicker(isPresented: $studio.isChoosingPhoto, selection: $studio.chosenPhoto, matching: .images)
         .onChange(of: studio.chosenPhoto) { _, photo in if let photo { studio.open(photo) } }
         .onOpenURL { studio.open($0) }
+        // Someone who opens a photo right away knows how it works.
+        .onChange(of: tour.own.proof != nil) { if tour.isNew { tour.finish() } }
         .alert("That didn't work", isPresented: Binding { studio.problem != nil } set: { if !$0 { studio.problem = nil } }) {} message: { Text(studio.problem ?? "") }
     }
 }
 
 /// The photo's print on the table, with the inks below it.
 private struct ProofView: View {
-    let studio: Studio
+    let studio: Studio, tour: Tour
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,6 +47,7 @@ private struct ProofView: View {
                 .padding(.horizontal, 32)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
+                .overlay { if studio.isSample { TourCard(tour: tour).padding(.top, 12).padding(.bottom, 24) } }
             InkBar(studio: studio)
                 .padding(.bottom, 24)
         }

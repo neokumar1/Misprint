@@ -42,10 +42,14 @@ Choose **Photo** to leave a photo as it is, pick a paper to put behind it, and c
 
 ## Install
 
+<img src="docs/pictures/installer.jpg" width="640" alt="The installer: a sheet of blue ink with Misprint on the left, the Applications folder on the right, and a pink arrow between them that's printed a little out of place.">
+
 1. **Download** [Misprint.dmg](https://github.com/neokumar1/Misprint/releases/latest) and open it.
 2. **Drag Misprint onto the Applications folder.**
 3. **Open Misprint from your Applications folder.** macOS says it can't check it. Click **Done**.
 4. **Tell macOS it's fine.** Open **System Settings > Privacy & Security**, scroll down to Security, click **Open Anyway** next to Misprint, and enter your password. You do this once for each version.
+
+The first time, Misprint offers to show you around on a sample picture. After that, it offers to close the installer and shows you the file, so you can move it to the Trash.
 
 macOS warns you because Misprint isn't signed with a paid Apple developer account, so Apple can't say who made it or whether it's safe. Only continue if you trust this page. You can also build it yourself, which avoids the warning.
 
@@ -77,13 +81,27 @@ Your photos stay on your Mac. Misprint runs in macOS's sandbox without internet 
 
 Your original is never changed. What you save is made from new pixels, so the hidden data in your photo, such as where you took it, doesn't come along. Only what you can see on the print is in there.
 
-## Good to know
+## Help
 
-- **A few inks can't reach every colour.** That's the charm. If something looks odd, try another ink, or click the magic wand to have Misprint choose again.
-- **Pasted photos often lose their camera details** on the way through the clipboard. Open or drop the file instead.
-- **Prints use sRGB**, the colours every app understands. The extra-bright look of HDR photos gets lost.
-- I've only tried it on an M1 Max. If it's slow on your Mac, please [tell me](https://github.com/neokumar1/Misprint/issues).
-- To remove Misprint, drag it to the Trash.
+<img src="docs/pictures/window-tour.jpg" width="900" alt="The first step of the tour. A card beside the print says: Grab the Ink. Drag across the print. The pink ink comes with you, and the picture falls apart into its colours.">
+
+**Can I see the tour again?** Yes, choose **Help > Show Me Around**. It uses a picture of its own, so your photo and your looks stay as they are.
+
+**macOS won't open Misprint.** That's expected the first time. [Step 4 of the installation](#install) shows what to click.
+
+**How do I move the photo and not an ink?** Press Esc, or click the picked ink in the bar once more. Then drag the print. Pinch, or press + and −, to zoom.
+
+**Why do the colours look so different?** One to four inks can't reach every colour, and that's the charm. If something looks odd, try another ink, or click the magic wand to have Misprint choose again.
+
+**Where are my camera details?** Screenshots, pictures from chat apps and pasted photos have often lost them. Open or drop the original file, or type them in yourself.
+
+**Why does my HDR photo look less bright?** Prints use sRGB, the colours every app understands. The extra brightness gets lost.
+
+**How do I update?** Misprint has no internet access, so it can't tell you about new versions. Look at the [releases](https://github.com/neokumar1/Misprint/releases) now and then, download the new one, and drag it onto Applications again. Your looks stay.
+
+**How do I remove it?** Drag Misprint from Applications to the Trash.
+
+**Something else?** [Ask a question or report a problem](https://github.com/neokumar1/Misprint/issues/new/choose). I've only tried Misprint on an M1 Max, so I'd like to know how it runs on yours.
 
 ### Keys
 

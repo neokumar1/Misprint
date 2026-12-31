@@ -13,3 +13,4 @@ The first version.
 - Five sizes: Original, Square, Portrait, Story and Wide
 - Nine looks to start from, and as many of your own as you like
 - Saves PNG, MP4 and GIF, copies, and drags straight into other apps
+- Shows you around on a sample picture the first time, and again whenever you like from the Help menu

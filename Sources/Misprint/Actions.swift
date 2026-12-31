@@ -148,7 +148,7 @@ extension Studio {
         default:
             if characters == " " {
                 togglePlaying()
-            } else if characters == "\u{1B}" {
+            } else if characters == "\u{1B}", !isSample {
                 picked = nil
             } else if characters == "+" || characters == "=" || characters == "-" {
                 change { $0.crop.zoom = min(max($0.crop.zoom * (characters == "-" ? 1 / 1.1 : 1.1), Crop.zooms.lowerBound), Crop.zooms.upperBound) }
