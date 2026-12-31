@@ -9,7 +9,7 @@ The first version.
 - Grab an ink and drag it out of place, with the pointer or the arrow keys
 - 27 inks and 10 papers
 - Plays the print as a loop of twelve, like hand-printed animation
-- Camera details on the print, as a line or a card
+- Camera details on the print: centered, on the sides or on a card, in eight fonts, with a choice and a text field for each of them
 - Five sizes: Original, Square, Portrait, Story and Wide
 - Nine looks to start from, and as many of your own as you like
 - Saves PNG, MP4 and GIF, copies, and drags straight into other apps

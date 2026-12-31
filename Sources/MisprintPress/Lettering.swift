@@ -145,7 +145,7 @@ public struct Lettering: Sendable {
 
     /// Every colour can be read: at least 4.5 to 1 against what's behind it.
     static func colors(_ caption: Caption, _ look: Look) -> (first: Light, second: Light) {
-        let paper = Paper.named(look.paper)
+        let paper = look.stock
         if caption.style == .card {
             // The card wears the lightest ink. A dark one is mixed with white until it can be read.
             let ink = look.texture == .photo ? Ink.named("Yellow").light : look.inks.map(\.light).max { $0.luminance < $1.luminance } ?? .one

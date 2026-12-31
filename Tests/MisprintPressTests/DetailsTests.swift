@@ -180,12 +180,11 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
         }
     }
 
-    @Test("Everything can be read", arguments: Paper.all + Paper.dark)
-    func contrast(_ paper: Paper) throws {
+    @Test("Everything can be read", arguments: Paper.all + Paper.dark, [Texture.photo, .grain])
+    func contrast(_ paper: Paper, _ texture: Texture) throws {
         func ratio(_ a: Float, _ b: Float) -> Float { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
-        let texture = paper.isDark ? Texture.photo : .grain
         for ink in Ink.all {
-            let look = Look([Plate(ink.name)], paper: paper.name, texture: texture)
+            let look = Look([Plate(ink.name)], paper: paper.name, texture: texture), paper = look.stock
             let line = Lettering.colors(try #require(Caption(details(.centered), for: phone)), look), card = Lettering.colors(try #require(Caption(details(.card), for: phone)), look)
             #expect(ratio(line.first.luminance, paper.light.luminance) > 7 && ratio(line.second.luminance, paper.light.luminance) >= 4.5)
             #expect(ratio(card.first.luminance, Lettering.cardLuminance) >= 4.5 && ratio(card.second.luminance, Lettering.cardLuminance) >= 4.5)
@@ -248,7 +247,8 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
         let look = Look([Plate("Blue")], paper: "White", texture: .photo), sheet = Sheet(photo: 1)
         let (width, height, pixels) = rgb(try press.picture(press.split(press.load(Photo(solid(SIMD3(0, 0, 0)))), for: look), look, on: sheet, long: 400))
         let edges = pixels[5 * width..<6 * width] + pixels[(height - 6) * width..<(height - 5) * width]
-        #expect(edges.allSatisfy { $0.min() > 0.9 })
+        #expect(edges.allSatisfy { $0.min() == 1 }, "Pure white, as on a white page")
         #expect(pixels[200 * width + 200].max() < 0.02)
+        #expect(Look([Plate("Blue")], paper: "White").stock == .named("White") && Look([Plate("Blue")], paper: "Kraft", texture: .photo).stock == .named("Kraft"), "Only there")
     }
 }

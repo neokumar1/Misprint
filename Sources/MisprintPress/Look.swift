@@ -61,6 +61,9 @@ public struct Look: Codable, Hashable, Sendable {
 
     public var inks: [Ink] { plates.map { Ink.named($0.ink) } }
 
+    /// What it's printed on. Around a plain photo, white is really white, so the border disappears on a white page.
+    var stock: Paper { texture == .photo && paper == "White" ? Paper(name: "White", hex: 0xFFFFFF, grain: 0, clouds: 0) : .named(paper) }
+
     /// The size of one speck, dot or square, measured against the long side of the paper.
     var dotSize: Double {
         let count = texture.count

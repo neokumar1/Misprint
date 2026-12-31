@@ -28,7 +28,7 @@ struct Job {
     init(_ look: Look, on sheet: Sheet, pixel: Double, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Lettering? = nil) {
         func pair(_ point: CGPoint) -> SIMD2<Float> { SIMD2(Float(point.x), Float(point.y)) }
         func pair(_ size: CGSize) -> SIMD2<Float> { SIMD2(Float(size.width), Float(size.height)) }
-        let stock = Paper.named(look.paper)
+        let stock = look.stock
         paper = SIMD4(stock.light, stock.grain)
         (artOrigin, artSize) = (pair(sheet.art.origin), pair(sheet.art.size))
         (photoOrigin, photoSize) = (pair(sheet.photo.origin), pair(sheet.photo.size))

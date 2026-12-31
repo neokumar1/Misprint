@@ -27,13 +27,18 @@ There are three textures, from very fine to very coarse.
 
 ## Camera details
 
-Choose **Photo** to leave a photo as it is, pick a paper to put behind it, and click the **Details** button.
+Choose **Photo** to leave a photo as it is, pick a paper to put behind it, and click the **Details** button. It works on prints, too.
 
-| Line | Card |
-|---|---|
-| <img src="docs/pictures/details-line.jpg" alt="The fruit on white paper. Below it on the left: Any Camera, shot by Your Name, Your Town. On the right: ISO 100, 50 mm, f/2.8, 1/125 s."> | <img src="docs/pictures/details-card.jpg" alt="The fruit on black paper. A dark, see-through card in the corner lists the same details below each other."> |
+| Centered | Sides | Card |
+|---|---|---|
+| <img src="docs/pictures/details-centered.jpg" alt="The fruit on white paper with a thin border. Centered below it: Shot on Any Camera, and in gray 50mm, f/2.8, 1/125s, ISO100."> | <img src="docs/pictures/details-line.jpg" alt="The fruit on white paper. Below it on the left: Any Camera, shot by Your Name, Your Town. On the right: ISO 100, 50 mm, f/2.8, 1/125 s."> | <img src="docs/pictures/details-card.jpg" alt="The fruit on black paper. A dark, see-through card in the corner lists the same details below each other."> |
 
-The camera, its settings and the date come from the photo's file. Screenshots and pictures from chat apps usually don't have them. The place is never read from the file: you type it, if you want people to know.
+<img src="docs/pictures/window-details.jpg" width="900" alt="The window with the Details open: four layouts, eight fonts, and a check mark and a text field for every detail.">
+
+- **It fills itself in** from the photo's file, and your choices stay for the next photo.
+- **You choose what's shown,** from the camera to the place, in one of eight fonts.
+- **You can type all of it.** Screenshots and pictures from chat apps usually don't say how they were taken. Bare numbers get their unit, so 2.8 becomes f/2.8. Clear a field to get the photo's own value back.
+- **The place is never read from the file.** You type it, if you want people to know.
 
 ## Install
 
