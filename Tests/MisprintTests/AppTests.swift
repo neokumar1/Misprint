@@ -113,6 +113,12 @@ private func open(_ studio: Studio) async throws {
         #expect(studio.touch(.key(.rightArrow, "", isLarge: true)))
         #expect(abs(studio.look.plates[0].x - x - 0.01) < 1e-9)
         #expect(studio.touch(.key(nil, "\u{1B}", isLarge: false)) && studio.picked == nil)
+        #expect(studio.touch(.key(nil, "1", isLarge: false)) && studio.picked == 0)
+        #expect(studio.touch(.key(nil, "0", isLarge: false)) && studio.picked == nil)
+        studio.picked = 0
+        studio.change { $0.look.plates[0].x = 0.02 }
+        #expect(studio.touch(.key(.delete, "\u{7F}", isLarge: false)))
+        #expect(studio.look.plates[0].x == 0 && studio.look.plates[0].y == 0)
         #expect(!studio.touch(.key(nil, "x", isLarge: false)), "Other keys go on to the menus")
         #expect(studio.touch(.key(nil, " ", isLarge: false)) && studio.isPlaying)
         studio.togglePlaying()

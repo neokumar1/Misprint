@@ -13,7 +13,7 @@ struct MisprintApp: App {
         }
         .defaultSize(width: 1240, height: 860)
         .windowToolbarStyle(.unified(showsTitle: false))
-        .commands { StudioCommands(studio: delegate.tour.studio, tour: delegate.tour) }
+        .commands { StudioCommands(tour: delegate.tour) }
     }
 }
 
