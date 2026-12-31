@@ -20,14 +20,15 @@ private let phone = shot("Apple", "iPhone 17 Pro", [
 
 private func details(_ style: Details.Style, _ photographer: String = "", _ place: String = "") -> Details {
     var details = Details(style: style)
-    (details.photographer, details.place) = (photographer, place)
+    details.type(photographer, for: .photographer)
+    details.type(place, for: .place)
     return details
 }
 
 @Suite struct Shots {
     @Test func phone() {
         let shot = MisprintPressTests.phone
-        #expect(shot.camera == "iPhone 17 Pro" && shot.lens == nil && shot.focalLength == "24 mm" && shot.aperture == "f/1.78")
+        #expect(shot.maker == "Apple" && shot.camera == "iPhone 17 Pro" && shot.lens == nil && shot.focalLength == "24 mm" && shot.aperture == "f/1.78")
         #expect(shot.time == "1/121 s" && shot.iso == "ISO 250" && shot.correction == "0 ev" && shot.size == "4284 × 5712")
         // 14:13 stays 14:13, wherever this Mac is.
         var calendar = Calendar(identifier: .gregorian)
@@ -36,11 +37,14 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
     }
 
     @Test("Names people know", arguments: [
-        ("samsung", "Galaxy S25 Ultra", "Galaxy S25 Ultra"), ("samsung", "SM-S938B", "Samsung SM-S938B"), ("SONY", "ILCE-7M4", "Sony ILCE-7M4"), ("Canon", "Canon EOS R5", "Canon EOS R5"),
-        ("NIKON CORPORATION", "NIKON Z 8", "NIKON Z 8"), ("FUJIFILM", "X-T5", "Fujifilm X-T5"), ("DJI", "FC3582", "DJI FC3582"), ("OnePlus", "CPH2581", "OnePlus CPH2581"),
-        ("  Apple\0", " iPhone 15 \0", "iPhone 15"), (nil, "Pixel 9", "Pixel 9"), ("Leica", nil, "Leica"), (nil, nil, nil), ("", "  ", nil),
-    ] as [(String?, String?, String?)])
-    func cameras(_ make: String?, _ model: String?, _ name: String?) { #expect(shot(make, model).camera == name) }
+        ("samsung", "Galaxy S25 Ultra", "Samsung Galaxy S25 Ultra", "Shot on Galaxy S25 Ultra Samsung"), ("SONY", "ILCE-7M4", "Sony ILCE-7M4", "Shot on ILCE-7M4 Sony"),
+        ("Canon", "Canon EOS R5", "Canon EOS R5", "Shot on Canon EOS R5"), ("NIKON CORPORATION", "NIKON Z 8", "NIKON Z 8", "Shot on NIKON Z 8"), ("FUJIFILM", "X-T5", "Fujifilm X-T5", "Shot on X-T5 Fujifilm"),
+        ("DJI", "FC3582", "DJI FC3582", "Shot on FC3582 DJI"), ("  Apple\0", " iPhone 15 \0", "Apple iPhone 15", "Shot on iPhone 15 Apple"), (nil, "Pixel 9", "Pixel 9", "Shot on Pixel 9"),
+        ("Leica", nil, "Leica", "Shot on Leica"), (nil, nil, nil, nil), ("", "  ", nil, nil),
+    ] as [(String?, String?, String?, String?)])
+    func cameras(_ make: String?, _ model: String?, _ name: String?, _ sentence: String?) {
+        #expect(Caption(details(.line), for: shot(make, model))?.text == name && Caption(details(.centered), for: shot(make, model))?.text == sentence)
+    }
 
     @Test func realCamera() {
         let shot = shot("Canon", "Canon EOS R7", [kCGImagePropertyExifLensModel: "RF50mm F1.2 L USM", kCGImagePropertyExifFocalLength: 50, kCGImagePropertyExifFocalLenIn35mmFilm: 80,
@@ -62,8 +66,10 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
                                                               kCGImagePropertyExifDictionary: [kCGImagePropertyExifFNumber: 1.78, kCGImagePropertyExifISOSpeedRatings: [64]]])
         let shot = try Photo(data).shot
         #expect(shot.camera == "iPhone 17 Pro" && shot.aperture == "f/1.78" && shot.iso == "ISO 64" && shot.size == "64 × 64")
-        for style in [Details.Style.line, .card] {
-            let text = try #require(Caption(details(style), for: shot)).text
+        for style in [Details.Style.centered, .line, .card] {
+            var all = details(style)
+            all.shown = Set(Details.Item.allCases)
+            let text = try #require(Caption(all, for: shot)).text
             #expect(!text.contains("49") && !text.contains("0.1"))
         }
     }
@@ -71,40 +77,102 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
 
 @Suite struct Captions {
     @Test func saysOnlyWhatIsWanted() throws {
-        var details = details(.line, "Neo", " Le Havre ")
-        let line = try #require(Caption(details, for: phone))
-        #expect(line.first == ["iPhone 17 Pro", "Shot by Neo, Le Havre"] && line.second.first == "ISO 250   24 mm   0 ev   f/1.78   1/121 s" && line.second.count == 2)
-        details.style = .card
-        let card = try #require(Caption(details, for: phone))
-        #expect(card.first == ["IPHONE 17 PRO", "SHOT BY: NEO", "PLACE: LE HAVRE"])
-        #expect(card.second.prefix(5) == ["IMAGE SIZE: 4284 × 5712", "FOCAL LENGTH: 24 MM", "EXPOSURE TIME: 1/121 S", "APERTURE: F/1.78", "ISO: 250"])
-        details.camera = "Mine"
-        (details.showsSettings, details.showsDate) = (false, false)
-        #expect(Caption(details, for: phone)?.first.first == "MINE" && Caption(details, for: phone)?.second == [])
-        #expect(details.forNextPhoto.camera == "" && details.forNextPhoto.place == "" && details.forNextPhoto.photographer == "Neo")
-        details.style = .none
-        #expect(Caption(details, for: phone) == nil && Caption(MisprintPressTests.details(.line), for: Shot()) == nil && Caption(MisprintPressTests.details(.card), for: Shot([kCGImagePropertyPixelWidth: 9, kCGImagePropertyPixelHeight: 9])) == nil)
+        #expect(Caption(details(.centered), for: phone)?.text == "Shot on iPhone 17 Pro Apple, 24mm  f/1.78  1/121s  ISO250")
+        #expect(Caption(details(.centered, "Neo", " Le Havre "), for: phone)?.second.last == "Shot by Neo  Le Havre")
+        let line = try #require(Caption(details(.line, "Neo", " Le Havre "), for: phone))
+        #expect(line.first == ["Apple iPhone 17 Pro", "Shot by Neo, Le Havre"] && line.second == ["ISO 250   24 mm   f/1.78   1/121 s"])
+        let card = try #require(Caption(details(.card, "Neo", " Le Havre "), for: phone))
+        #expect(card.first == ["APPLE IPHONE 17 PRO", "SHOT BY: NEO", "PLACE: LE HAVRE"])
+        #expect(card.second == ["FOCAL LENGTH: 24 MM", "EXPOSURE TIME: 1/121 S", "APERTURE: F/1.78", "ISO: 250"])
+        #expect(Caption(details(.none), for: phone) == nil && Caption(details(.centered), for: Shot([kCGImagePropertyPixelWidth: 9, kCGImagePropertyPixelHeight: 9])) == nil)
+    }
+
+    @Test("Every check mark is for one thing", arguments: [Details.Style.centered, .line, .card], Details.Item.allCases)
+    func checkMarks(_ style: Details.Style, _ item: Details.Item) throws {
+        var all = details(style, "Neo", "Le Havre"), shot = phone
+        shot.lens = "Nokton"
+        all.shown = Set(Details.Item.allCases)
+        let words: [Details.Item: String] = [.camera: "iphone 17 pro", .maker: "apple", .focalLength: "24", .aperture: "1.78", .time: "121", .iso: "250", .correction: "0ev", .lens: "nokton",
+                                             .size: "4284", .date: "2025", .photographer: "neo", .place: "le havre"]
+        func found(_ details: Details) throws -> Set<Details.Item> {
+            let text = try #require(Caption(details, for: shot)).text.lowercased().replacing(" ev", with: "ev")
+            return Set(words.filter { text.contains($0.value) }.keys)
+        }
+        #expect(try found(all) == Set(Details.Item.allCases))
+        all.shown.remove(item)
+        #expect(try found(all) == Set(Details.Item.allCases).subtracting([item]))
+        all.shown = [item]
+        #expect(try found(all) == [item])
+    }
+
+    @Test("Numbers get their unit", arguments: [
+        (.focalLength, "200", "200 mm"), (.focalLength, "200mm", "200mm"), (.aperture, "2.8", "f/2.8"), (.aperture, "2,8", "f/2,8"), (.aperture, "f/2.8", "f/2.8"), (.time, "1/631", "1/631 s"), (.time, "2.5", "2.5 s"),
+        (.time, "all night", "all night"), (.iso, "25", "ISO 25"), (.iso, "ISO25", "ISO25"), (.correction, "-0.7", "-0.7 ev"), (.camera, "3310", "3310"), (.date, "1/2", "1/2"), (.aperture, "", ""),
+    ] as [(Details.Item, String, String)])
+    func units(_ item: Details.Item, _ typed: String, _ written: String) { #expect(item.written(typed) == written) }
+
+    @Test func whatIsTypedReplacesTheFile() {
+        var details = details(.centered, "Neo")
+        details.shown.remove(.camera)
+        for (item, text) in [(Details.Item.camera, "Holga"), (.aperture, "8"), (.time, "all night"), (.iso, "  "), (.place, "Le\nHavre")] { details.type(text, for: item) }
+        #expect(Caption(details, for: phone)?.text == "Shot on Holga Apple, 24mm  f/8  all night  ISO250, Shot by Neo  Le Havre", "Typing also ticks the box, and spaces alone aren't an answer")
+        details.type("", for: .aperture)
+        #expect(Caption(details, for: phone)?.text.contains("f/1.78") == true)
+        #expect(details.forNextPhoto.typed == [.photographer: "Neo"] && details.forNextPhoto.shown == details.shown)
+        details.type(String(repeating: "x", count: 5000), for: .lens)
+        #expect(details.typed[.lens]?.count == 100)
+    }
+
+    /// All of it was measured in a picture with this kind of caption, 3181 pixels wide.
+    @Test func centeredLooksLikeOnAPhone() throws {
+        var shot = phone
+        (shot.focalLength, shot.aperture, shot.time, shot.iso) = ("200 mm", "f/2.8", "1/631 s", "ISO 25")
+        let caption = try #require(Caption(details(.centered), for: shot)), sheet = Sheet(photo: 3024.0 / 4032, caption: caption), layout = caption.layout(on: sheet), pixels = 3181 / sheet.paper.width
+        #expect(abs(sheet.paper.height * pixels - 4497) < 16 && abs(sheet.art.minX * pixels - 78) < 3 && abs(sheet.art.minY * pixels - 78) < 3 && abs(sheet.art.maxY * pixels - 4110) < 8)
+        for (row, box) in zip(layout.rows, [CGRect(x: 1188, y: 4239 - 4110, width: 806, height: 59), CGRect(x: 1296, y: 4336 - 4110, width: 590, height: 43)]) {
+            let bounds = CTLineGetBoundsWithOptions(row.line, .useGlyphPathBounds), scale = pixels / layout.unit
+            #expect(abs((row.x + bounds.minX) * scale - box.minX) < 16 && abs((row.x + bounds.maxX) * scale - box.maxX) < 16, "\((row.x + bounds.minX) * scale) to \((row.x + bounds.maxX) * scale)")
+            #expect(abs((row.baseline - bounds.maxY) * scale - box.minY) < 8 && abs((row.baseline - bounds.minY) * scale - box.maxY) < 8, "\((row.baseline - bounds.maxY) * scale) to \((row.baseline - bounds.minY) * scale)")
+        }
+        #expect(layout.rows.count == 2)
+    }
+
+    @Test("Every Mac has the fonts", arguments: Typeface.allCases)
+    func fonts(_ typeface: Typeface) {
+        let regular = typeface.font(20), strong = typeface.font(20, isStrong: true), apple = NSFont.systemFont(ofSize: 20)
+        #expect(regular.pointSize == 20 && regular.fontName != strong.fontName && (typeface == .apple || regular.fontName != apple.fontName))
+        for font in [regular, strong] {
+            let letters = Array("Shot on iPhone 17 Pro f/1.78 1/121s × − é ß Ł ø …".utf16)
+            var glyphs = [CGGlyph](repeating: 0, count: letters.count)
+            #expect(CTFontGetGlyphsForCharacters(font, letters, &glyphs, letters.count))
+        }
     }
 
     @Test("Words stay on the paper and off the photo", arguments: Format.allCases, [0.4, 0.75, 1.0, 1.5, 3.0])
     func fits(_ format: Format, _ aspect: Double) throws {
         var long = phone
-        long.camera = "Hasselblad X2D 100C Lunar Anniversary Edition With A Name"
+        long.maker = "Hasselblad"
+        long.camera = "X2D 100C Lunar Anniversary Edition With A Rather Long Name"
         long.lens = "XCD 135mm f/2.8 With Teleconverter 1.7x And Another Long Name"
-        for shot in [phone, long] {
-            for (style, border) in [(Details.Style.line, true), (.line, false), (.card, true), (.card, false)] {
-                for details in [details(style), details(style, "Someone With A Rather Long Name", "Llanfairpwllgwyngyllgogerychwyrndrobwll")] {
+        for style in [Details.Style.centered, .line, .card] {
+            for typeface in Typeface.allCases {
+                // Every font with everything at once, and the rest with the shortest and the longest words.
+                for (shot, isFull, border) in [(phone, false, true), (long, true, true), (long, true, false)] {
+                    var details = isFull ? details(style, "Someone With A Rather Long Name", "Llanfairpwllgwyngyllgogerychwyrndrobwll") : details(style)
+                    if isFull { details.shown = Set(Details.Item.allCases) }
+                    details.font = typeface
                     let caption = try #require(Caption(details, for: shot)), sheet = Sheet(photo: aspect, format: format, hasBorder: border, caption: caption), layout = caption.layout(on: sheet)
                     let paper = CGRect(origin: .zero, size: sheet.paper).insetBy(dx: -1e-9, dy: -1e-9)
                     #expect(abs(max(sheet.paper.width, sheet.paper.height) - 1) < 1e-9 && sheet.art.height > 0.1 && paper.contains(sheet.art) && paper.contains(layout.place))
+                    #expect(border || sheet.art.minX == 0 && sheet.art.minY == 0)
                     if format == .original { #expect(abs(sheet.art.width / sheet.art.height - aspect) < 1e-9, "The whole photo is there") }
                     #expect(style == .card ? sheet.art.contains(layout.place) : layout.place.minY >= sheet.art.maxY - 1e-9)
                     var boxes: [CGRect] = []
                     for row in layout.rows {
                         let bounds = CTLineGetBoundsWithOptions(row.line, .useGlyphPathBounds)
                         let box = CGRect(x: row.x + bounds.minX, y: row.baseline - bounds.maxY, width: bounds.width, height: bounds.height)
-                        #expect(CGRect(x: 0, y: 0, width: layout.place.width * 1000, height: layout.place.height * 1000).insetBy(dx: 5, dy: 5).contains(box))
-                        #expect(!boxes.contains { $0.intersects(box) }, "Words don't touch each other")
+                        #expect(CGRect(x: 0, y: 0, width: layout.place.width * layout.unit, height: layout.place.height * layout.unit).insetBy(dx: 5, dy: 5).contains(box), "\(typeface) \(style)")
+                        #expect(!boxes.contains { $0.intersects(box) }, "Words don't touch each other: \(typeface) \(style)")
                         boxes.append(box)
                     }
                 }
@@ -118,7 +186,7 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
         let texture = paper.isDark ? Texture.photo : .grain
         for ink in Ink.all {
             let look = Look([Plate(ink.name)], paper: paper.name, texture: texture)
-            let line = Lettering.colors(try #require(Caption(details(.line), for: phone)), look), card = Lettering.colors(try #require(Caption(details(.card), for: phone)), look)
+            let line = Lettering.colors(try #require(Caption(details(.centered), for: phone)), look), card = Lettering.colors(try #require(Caption(details(.card), for: phone)), look)
             #expect(ratio(line.first.luminance, paper.light.luminance) > 7 && ratio(line.second.luminance, paper.light.luminance) >= 4.5)
             #expect(ratio(card.first.luminance, Lettering.cardLuminance) >= 4.5 && ratio(card.second.luminance, Lettering.cardLuminance) >= 4.5)
         }
@@ -139,7 +207,7 @@ private func details(_ style: Details.Style, _ photographer: String = "", _ plac
         }
     }
 
-    @Test("The same words at every size", arguments: [Details.Style.line, .card])
+    @Test("The same words at every size", arguments: [Details.Style.centered, .line, .card])
     func sizes(_ style: Details.Style) throws {
         let caption = try #require(Caption(details(style, "Neo"), for: phone)), sheet = Sheet(photo: 1.5, caption: caption), look = Look([Plate("Blue")], paper: "White", texture: .photo)
         let stencils = try press.split(press.load(Photo(solid(SIMD3(0.4, 0.5, 0.6)))), for: look)

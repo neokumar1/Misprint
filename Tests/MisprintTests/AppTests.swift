@@ -223,22 +223,27 @@ private func open(_ studio: Studio) async throws {
         #expect(studio.proof?.caption == nil && !studio.shot.isKnown)
         studio.setDetails { $0.style = .line }
         #expect(studio.proof?.caption == nil && studio.proof?.sheet == bare, "This photo says nothing, so there's no empty strip")
-        studio.setDetails { $0.camera = "Holga"; $0.photographer = "Neo"; $0.place = "Home" }
+        studio.setDetails { $0.type("Holga", for: .camera); $0.type("Neo", for: .photographer); $0.type("Home", for: .place); $0.font = .serif; $0.shown.remove(.iso) }
         #expect(studio.proof?.caption?.text == "Holga, Shot by Neo, Home" && studio.proof?.sheet != bare)
         studio.undo.undo()
         #expect(studio.proof?.caption == nil)
         studio.undo.redo()
         studio.open(photo)
-        try await wait("The next photo is open") { !studio.isOpening && studio.settings.details?.camera == "" }
-        #expect(studio.details.style == .line && studio.details.photographer == "Neo" && studio.details.place == "")
+        try await wait("The next photo is open") { !studio.isOpening && studio.settings.details?.typed[.camera] == nil }
+        #expect(studio.details.style == .line && studio.details.typed == [.photographer: "Neo"])
         let later = makeStudio(UserDefaults(suiteName: name)!)
-        #expect(later.details.photographer == "Neo" && later.details.place == "")
+        #expect(later.details == studio.details && later.details.font == .serif && !later.details.shown.contains(.iso))
     }
 
     @Test func oldSettingsCanStillBeRead() throws {
         let old = #"{"look":{"plates":[{"ink":"Leaf","x":0,"y":0}],"paper":"Fog","texture":"dots","coarseness":0.3,"hasBorder":true,"picksInks":false},"format":"story","crop":{"x":0.5,"y":0.5,"zoom":1}}"#
         let settings = try JSONDecoder().decode(Settings.self, from: Data(old.utf8))
         #expect(settings.look.paper == "Fog" && settings.details == nil)
+        // From when there was one check mark for all settings, and no fonts.
+        let details = #","details":{"style":"line","showsCamera":true,"showsSettings":true,"showsDate":false,"photographer":"Neo","camera":"","place":"Home"}}"#
+        let later = try JSONDecoder().decode(Settings.self, from: Data((old.dropLast() + details).utf8))
+        #expect(later.look == settings.look && later.details?.style == .line && later.details?.typed == [.photographer: "Neo"] && later.details?.shown == Details().shown)
+        #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(later)) == later)
     }
 
     @Test func theBarFitsTheSmallestWindow() async throws {

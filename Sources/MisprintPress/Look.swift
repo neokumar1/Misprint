@@ -108,26 +108,32 @@ public struct Crop: Codable, Hashable, Sendable {
 /// Where everything goes. The long side of the paper is 1, so a print looks the same at every size.
 public struct Sheet: Equatable, Sendable {
     static let border = 0.045
+    /// Around a centered caption. This one is measured against the width of the paper.
+    static let thinBorder = 0.0245
 
     /// The paper, the printed area on it, and the part of the photo that's printed (0 to 1).
     public let paper: CGSize, art: CGRect, photo: CGRect
     /// Whether words go below each other instead of side by side.
     let isNarrow: Bool
 
-    /// A caption in a line gets more paper below the photo. One on a card doesn't need any.
+    /// Most captions get more paper below the photo. One on a card doesn't need any.
     public init(photo aspect: Double, format: Format = .original, crop: Crop = Crop(), hasBorder: Bool = true, caption: Caption? = nil) {
-        let border = hasBorder ? Self.border : 0
-        let isNarrow = (format.aspect ?? aspect) < 0.7, strip = caption.map { $0.isCard ? 0 : $0.strip(isNarrow: isNarrow) } ?? 0
+        let isThin = caption?.style == .centered, border: Double
+        let isNarrow = (format.aspect ?? aspect) < 0.7, strip = caption?.strip(isNarrow: isNarrow) ?? 0
         self.isNarrow = isNarrow
         if let shape = format.aspect {
             paper = shape >= 1 ? CGSize(width: 1, height: 1 / shape) : CGSize(width: shape, height: 1)
+            border = !hasBorder ? 0 : isThin ? Self.thinBorder * paper.width : Self.border
             art = CGRect(x: border, y: border, width: paper.width - 2 * border, height: paper.height - border - (strip > 0 ? strip * paper.width : border))
         } else if strip > 0 {
             // Either the width or the height is 1, whichever leaves the photo smaller.
-            let height = min((1 - 2 * border) / aspect, (1 - border - 2 * border * strip) / (1 + strip * aspect))
-            art = CGRect(x: border, y: border, width: height * aspect, height: height)
-            paper = CGSize(width: art.width + 2 * border, height: border + height + strip * (art.width + 2 * border))
+            let (fixed, thin) = !hasBorder ? (0, 0) : isThin ? (0, Self.thinBorder) : (Self.border, 0)
+            let width = min(1, (1 - fixed + 2 * fixed / aspect) / (thin + (1 - 2 * thin) / aspect + strip))
+            border = fixed + thin * width
+            art = CGRect(x: border, y: border, width: width - 2 * border, height: (width - 2 * border) / aspect)
+            paper = CGSize(width: width, height: border + art.height + strip * width)
         } else {
+            border = hasBorder ? Self.border : 0
             let long = 1 - 2 * border
             art = CGRect(x: border, y: border, width: aspect >= 1 ? long : long * aspect, height: aspect >= 1 ? long / aspect : long)
             paper = CGSize(width: art.width + 2 * border, height: art.height + 2 * border)

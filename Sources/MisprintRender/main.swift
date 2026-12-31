@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 //   MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
 //       Prints a photo. Without inks, Misprint picks three.
 //   MisprintRender details <photo> <folder>
-//       Prints a photo with its camera details in every size.
+//       Prints a photo with its camera details in every size and font.
 //   MisprintRender pictures <folder>
 //       Makes the prints for the README, from a drawing.
 //   MisprintRender icon <folder.iconset>
@@ -60,16 +60,33 @@ case "details" where arguments.count == 3:
     var shot = photo.shot
     if !shot.isKnown {
         // Most sample pictures don't say how they were taken.
-        (shot.camera, shot.iso, shot.focalLength, shot.correction, shot.aperture, shot.time, shot.date) = ("iPhone 17 Pro", "ISO 250", "24 mm", "0 ev", "f/1.78", "1/121 s", .now)
+        (shot.maker, shot.camera, shot.iso, shot.focalLength, shot.correction, shot.aperture, shot.time, shot.date) = ("Apple", "iPhone 17 Pro", "ISO 250", "24 mm", "0 ev", "f/1.78", "1/121 s", .now)
     }
-    for (style, texture, paper) in [(Details.Style.line, Texture.photo, "White"), (.line, .photo, "Black"), (.line, .grain, "Natural"), (.card, .photo, "White"), (.card, .grain, "Natural")] {
+    for (style, texture, paper) in [(Details.Style.centered, Texture.photo, "White"), (.centered, .grain, "Natural"), (.line, .photo, "Black"), (.line, .grain, "Natural"), (.card, .photo, "White"), (.card, .grain, "Natural")] {
         var details = Details(style: style), look = NamedLook.included[0].look
-        (details.photographer, details.place) = ("Your Name", "Le Havre, France")
+        if style != .centered { details.type("Your Name", for: .photographer); details.type("Le Havre, France", for: .place) }
         (look.texture, look.paper) = (texture, paper)
         let caption = Caption(details, for: shot), stencils = try press.split(loaded, for: look)
         for format in Format.allCases {
             let sheet = Sheet(photo: photo.aspect, format: format, caption: caption)
             save(try press.picture(stencils, look, on: sheet, caption: caption, long: 1350), folder.appending(path: "\(style)-\(texture)-\(paper)-\(format).png"))
+        }
+    }
+    // Every font, once with little and once with everything.
+    var plain = NamedLook.included[0].look
+    (plain.texture, plain.paper) = (.photo, "White")
+    let stencils = try press.split(loaded, for: plain)
+    for font in Typeface.allCases {
+        for isFull in [false, true] {
+            var details = Details(style: .centered)
+            details.font = font
+            if isFull {
+                details.shown = Set(Details.Item.allCases)
+                details.type("Your Name", for: .photographer)
+                details.type("Le Havre, France", for: .place)
+            }
+            let caption = Caption(details, for: shot)
+            save(try press.picture(stencils, plain, on: Sheet(photo: photo.aspect, caption: caption), caption: caption, long: 1350), folder.appending(path: "font-\(font)\(isFull ? "-full" : "").png"))
         }
     }
 case "pictures" where arguments.count == 2:
@@ -96,9 +113,9 @@ case "pictures" where arguments.count == 2:
     // Made-up details, because nobody took this photo.
     var shot = Shot()
     (shot.camera, shot.iso, shot.focalLength, shot.aperture, shot.time) = ("Any Camera", "ISO 100", "50 mm", "f/2.8", "1/125 s")
-    for (style, texture, paper) in [(Details.Style.line, Texture.photo, "White"), (.card, .photo, "Black")] {
+    for (style, texture, paper) in [(Details.Style.centered, Texture.photo, "White"), (.line, .photo, "White"), (.card, .photo, "Black")] {
         var details = Details(style: style), look = look
-        (details.photographer, details.place) = ("Your Name", "Your Town")
+        if style != .centered { details.type("Your Name", for: .photographer); details.type("Your Town", for: .place) }
         (look.texture, look.paper) = (texture, paper)
         let caption = Caption(details, for: shot)
         jpeg(try press.picture(press.split(loaded, for: look), look, on: Sheet(photo: photo.aspect, caption: caption), caption: caption, long: 1100), "details-\(style).jpg")
@@ -125,7 +142,7 @@ case "time" where arguments.count == 2:
         let stencils = try time("Split for \(look.name)") { try press.split(loaded, for: look.look) }, sheet = Sheet(photo: photo.aspect), long = Int(min(3200, 2000 * max(sheet.paper.width / sheet.paper.height, 1))) // What fits a 16-inch MacBook Pro.
         let times = try (0..<60).map { _ in try press.printingTime(stencils, look.look, on: sheet, long: long) }.sorted()
         var details = Details(style: .card)
-        (details.camera, details.photographer, details.place) = ("Any Camera", "Somebody", "Somewhere")
+        for (item, text) in [(Details.Item.camera, "Any Camera"), (.photographer, "Somebody"), (.place, "Somewhere")] { details.type(text, for: item) }
         let caption = Caption(details, for: photo.shot), card = try (0..<60).map { _ in try press.printingTime(stencils, look.look, on: sheet, caption: caption, long: long) }.sorted()
         print("  the same with a card".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", card[30] * 1000, card[59] * 1000))
         print("Print \(look.name), \(long) pixels".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", times[30] * 1000, times[59] * 1000))

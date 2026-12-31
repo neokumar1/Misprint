@@ -40,7 +40,7 @@ struct Job {
         pattern = UInt32(Texture.allCases.firstIndex(of: look.texture)!)
         hasBorder = sheet.art == CGRect(origin: .zero, size: sheet.paper) ? 0 : 1
         if let label {
-            words = label.request.caption.isCard ? 2 : 1
+            words = label.request.caption.style == .card ? 2 : 1
             place = SIMD4(lowHalf: pair(label.place.origin), highHalf: pair(label.place.size))
             (first, second) = (SIMD4(label.first, Float(label.corner)), SIMD4(label.second, 0))
         }
