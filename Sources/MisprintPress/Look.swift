@@ -148,29 +148,40 @@ public struct Sheet: Equatable, Sendable {
     public let paper: CGSize, art: CGRect, photo: CGRect
     /// Whether words go below each other instead of side by side.
     let isNarrow: Bool
+    /// Where a title above the photo goes. Without one, there's no height.
+    let titled: CGRect
+    /// Whether everything around the photo is in the middle.
+    let isCentered: Bool
 
     /// Most captions get more paper below the photo. One on a card doesn't need any.
-    public init(photo aspect: Double, format: Format = .original, crop: Crop = Crop(), hasBorder: Bool = true, caption: Caption? = nil) {
+    public init(photo aspect: Double, format: Format = .original, crop: Crop = Crop(), hasBorder: Bool = true, caption: Caption? = nil, title: Title? = nil) {
         let isThin = caption?.style == .centered, border: Double
         let isNarrow = (format.aspect ?? aspect) < 0.7, strip = caption?.strip(isNarrow: isNarrow) ?? 0
         self.isNarrow = isNarrow
+        isCentered = isThin
+        // A title stands on the edges of the photo, or a little in from the edges of the paper.
+        let side = Title.side, title = title.flatMap { $0.place == .above && !$0.words.isEmpty ? $0.block(tallest: Title.tallest(aboveShape: format.aspect ?? aspect)).size.height : nil }
+        /// The paper above the photo, for a sheet and a border of this width.
+        func top(_ width: Double, _ border: Double) -> Double {
+            guard let title else { return border }
+            return max(border, side * width) + title * (width - 2 * (border > 0 ? border : side * width)) + side * width
+        }
         if let shape = format.aspect {
             paper = shape >= 1 ? CGSize(width: 1, height: 1 / shape) : CGSize(width: shape, height: 1)
             border = !hasBorder ? 0 : isThin ? Self.thinBorder * paper.width : Self.border
-            art = CGRect(x: border, y: border, width: paper.width - 2 * border, height: paper.height - border - (strip > 0 ? strip * paper.width : border))
-        } else if strip > 0 {
-            // Either the width or the height is 1, whichever leaves the photo smaller.
-            let (fixed, thin) = !hasBorder ? (0, 0) : isThin ? (0, Self.thinBorder) : (Self.border, 0)
-            let width = min(1, (1 - fixed + 2 * fixed / aspect) / (thin + (1 - 2 * thin) / aspect + strip))
-            border = fixed + thin * width
-            art = CGRect(x: border, y: border, width: width - 2 * border, height: (width - 2 * border) / aspect)
-            paper = CGSize(width: width, height: border + art.height + strip * width)
+            let top = top(paper.width, border)
+            art = CGRect(x: border, y: top, width: paper.width - 2 * border, height: paper.height - top - (strip > 0 ? strip * paper.width : border))
         } else {
-            border = hasBorder ? Self.border : 0
-            let long = 1 - 2 * border
-            art = CGRect(x: border, y: border, width: aspect >= 1 ? long : long * aspect, height: aspect >= 1 ? long / aspect : long)
-            paper = CGSize(width: art.width + 2 * border, height: art.height + 2 * border)
+            func borders(_ width: Double) -> Double { !hasBorder ? 0 : isThin ? Self.thinBorder * width : Self.border }
+            func height(_ width: Double) -> Double { top(width, borders(width)) + (width - 2 * borders(width)) / aspect + (strip > 0 ? strip * width : borders(width)) }
+            // Either the width or the height is 1, whichever leaves the photo smaller. The height grows evenly with the width, so two of them give all others.
+            let low = height(0.5), step = (height(1) - low) / 0.5, width = min(1, 0.5 + (1 - low) / step)
+            border = borders(width)
+            art = CGRect(x: border, y: top(width, border), width: width - 2 * border, height: (width - 2 * border) / aspect)
+            paper = CGSize(width: width, height: height(width))
         }
+        let left = border > 0 ? border : side * paper.width, room = paper.width - 2 * left
+        titled = CGRect(x: left, y: art.minY - side * paper.width - (title ?? 0) * room, width: room, height: (title ?? 0) * room)
         let shape = art.width / art.height, zoom = min(max(crop.zoom, Crop.zooms.lowerBound), Crop.zooms.upperBound)
         let size = CGSize(width: min(shape / aspect, 1) / zoom, height: min(aspect / shape, 1) / zoom)
         photo = CGRect(x: min(max(crop.x - size.width / 2, 0), 1 - size.width), y: min(max(crop.y - size.height / 2, 0), 1 - size.height),

@@ -68,7 +68,7 @@ public enum Export {
     static let rounds = 6, holds = 2
     public static let framesPerSecond = Loop.framesPerSecond * holds
 
-    public static func video(_ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int, to url: URL) async throws {
+    public static func video(_ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, title: Title? = nil, long: Int, to url: URL) async throws {
         let (width, height) = sheet.pixels(long: long)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         // Grain is hard to compress, so it gets more than a film of this size would.
@@ -89,12 +89,12 @@ public enum Export {
         guard writer.startWriting(), let pool = adaptor.pixelBufferPool else { throw writer.error ?? Problem.failed }
         writer.startSession(atSourceTime: .zero)
 
-        let label = try press.label(caption, look, on: sheet, width: width)
+        let label = try press.label(caption, look, on: sheet, width: width), headline = try press.headline(title, look, stencils, on: sheet, width: width, label: label)
         let buffers = try (0..<Loop.frameCount).map { number in
             var made: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
             guard let buffer = made else { throw Press.Problem.outOfMemory }
-            try press.print(stencils, look, on: sheet, frame: Loop.frame(number), label: label, into: buffer)
+            try press.print(stencils, look, on: sheet, frame: Loop.frame(number), label: label, headline: headline, into: buffer)
             return buffer
         }
         for number in 0..<Loop.frameCount * rounds * holds {
@@ -126,15 +126,15 @@ public enum Export {
     }
 
     /// Makes a file and returns where it is. It stays there until someone moves it.
-    public static func file(_ kind: Kind, _ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int, named name: String) async throws -> URL {
+    public static func file(_ kind: Kind, _ press: Press, _ stencils: Press.Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, title: Title? = nil, long: Int, named name: String) async throws -> URL {
         let folder = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appending(path: name).appendingPathExtension(for: kind.type)
         do {
             switch kind {
-            case .picture: try png(press.picture(stencils, look, on: sheet, caption: caption, long: long), isSoft: look.texture == .photo || look.texture == .smooth).write(to: url)
-            case .gif: try gif((0..<Loop.frameCount).map { try press.picture(stencils, look, on: sheet, caption: caption, long: long, frame: Loop.frame($0)) }).write(to: url)
-            case .video: try await video(press, stencils, look, on: sheet, caption: caption, long: long, to: url)
+            case .picture: try png(press.picture(stencils, look, on: sheet, caption: caption, title: title, long: long), isSoft: look.texture == .photo || look.texture == .smooth).write(to: url)
+            case .gif: try gif((0..<Loop.frameCount).map { try press.picture(stencils, look, on: sheet, caption: caption, title: title, long: long, frame: Loop.frame($0)) }).write(to: url)
+            case .video: try await video(press, stencils, look, on: sheet, caption: caption, title: title, long: long, to: url)
             }
             return url
         } catch {
@@ -147,11 +147,11 @@ public enum Export {
 
 private extension Press {
     /// Prints straight into a frame of a video.
-    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame, label: Lettering?, into buffer: CVPixelBuffer) throws {
+    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame, label: Lettering?, headline: Headline?, into buffer: CVPixelBuffer) throws {
         guard let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { throw Problem.outOfMemory }
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer), mipmapped: false)
         layout.usage = .renderTarget
         guard let texture = device.makeTexture(descriptor: layout, iosurface: surface, plane: 0) else { throw Problem.outOfMemory }
-        try print(stencils, look, on: sheet, frame: frame, label: label, into: texture)
+        try print(stencils, look, on: sheet, frame: frame, label: label, headline: headline, into: texture)
     }
 }

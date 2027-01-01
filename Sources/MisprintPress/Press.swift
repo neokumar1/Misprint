@@ -91,6 +91,8 @@ public final class Press: Sendable {
         nonisolated(unsafe) let texture: any MTLTexture
         /// For each ink, the amount above which a flat layer has to print to cover as much paper as the ink would.
         let cuts: SIMD4<Float>
+        /// What a title can be behind of.
+        public var mask: Mask?
         let block = Block()
         public let aspect: Double
     }
@@ -113,7 +115,8 @@ public final class Press: Sendable {
     }
 
     /// Splits a photo into the inks of a look. Only the inks and the paper matter for this, and whether there are inks at all.
-    public func split(_ photo: Loaded, for look: Look) throws -> Stencils {
+    /// If it's cut out, only what's in the mask is printed.
+    public func split(_ photo: Loaded, for look: Look, mask: Mask? = nil, isCutOut: Bool = false) throws -> Stencils {
         let isPlain = look.texture == .photo
         // The colours of a photo are averaged as light, and the amounts of ink as they are.
         let texture = try stencil(width: photo.texture.width, height: photo.texture.height, format: isPlain ? .rgba8Unorm_srgb : .rgba8Unorm)
@@ -121,12 +124,12 @@ public final class Press: Sendable {
         let program = isPlain ? keeping : try splitter(for: Int(job.count))
         guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else { throw Problem.noGraphics }
         encoder.setComputePipelineState(program)
-        encoder.setTextures([photo.texture, texture], range: 0..<2)
+        encoder.setTextures([photo.texture, texture, isCutOut ? mask?.texture : nil], range: 0..<3)
         encoder.setBytes(&job, length: MemoryLayout<Job>.stride, index: 0)
         encoder.dispatchThreads(MTLSize(width: texture.width, height: texture.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
         encoder.endEncoding()
         try finish(texture, commands)
-        return Stencils(texture: texture, cuts: isPlain ? .zero : Self.cuts(of: texture), aspect: photo.aspect)
+        return Stencils(texture: texture, cuts: isPlain ? .zero : Self.cuts(of: texture), mask: mask, aspect: photo.aspect)
     }
 
     /// Stencils drawn by hand instead of split from a photo: one gray picture of the same size for each ink, where white means full ink.
@@ -143,7 +146,7 @@ public final class Press: Sendable {
         return Stencils(texture: texture, cuts: Self.cuts(of: texture), aspect: Double(width) / Double(height))
     }
 
-    private func stencil(width: Int, height: Int, format: MTLPixelFormat = .rgba8Unorm) throws -> any MTLTexture {
+    func stencil(width: Int, height: Int, format: MTLPixelFormat = .rgba8Unorm) throws -> any MTLTexture {
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: true)
         layout.usage = [.shaderRead, .shaderWrite]
         guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
@@ -157,7 +160,7 @@ public final class Press: Sendable {
         encoder.endEncoding()
     }
 
-    private func finish(_ texture: any MTLTexture, _ commands: any MTLCommandBuffer) throws {
+    func finish(_ texture: any MTLTexture, _ commands: any MTLCommandBuffer) throws {
         shrink(texture, commands)
         commands.commit()
         commands.waitUntilCompleted()
@@ -229,24 +232,24 @@ public final class Press: Sendable {
     public func commands() -> (any MTLCommandBuffer)? { queue.makeCommandBuffer() }
 
     /// Adds a print to work the GPU is about to do. The target has the shape of the sheet.
-    public func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Lettering? = nil,
+    public func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Lettering? = nil, headline: Headline? = nil,
                       into target: MTLRenderPassDescriptor, _ commands: any MTLCommandBuffer) {
         guard let texture = target.colorAttachments[0].texture, let program = try? program(for: look.texture) else { return }
-        var job = Job(look, on: sheet, pixel: sheet.paper.width / Double(texture.width), frame: frame, highlight: highlight, label: label, cuts: stencils.cuts)
+        var job = Job(look, on: sheet, pixel: sheet.paper.width / Double(texture.width), frame: frame, highlight: highlight, label: label, headline: headline, cuts: stencils.cuts)
         // Textures that don't need something still get one in its place.
         let strokes = look.texture == .linocut ? (try? self.strokes(stencils, job)) ?? specks : specks
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: target) else { return }
         encoder.setRenderPipelineState(program)
         encoder.setFragmentBytes(&job, length: MemoryLayout<Job>.stride, index: 0)
         encoder.setFragmentBuffer(levels, offset: 0, index: 1)
-        encoder.setFragmentTextures([stencils.texture, specks, label?.texture ?? specks, strokes], range: 0..<4)
+        encoder.setFragmentTextures([stencils.texture, specks, label?.texture ?? specks, strokes, headline?.texture ?? specks, stencils.mask?.texture ?? specks], range: 0..<6)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }
 
     /// Prints into a texture and waits for it. Returns how long the GPU took.
     @discardableResult
-    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, label: Lettering? = nil, into texture: any MTLTexture) throws -> TimeInterval {
+    func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, label: Lettering? = nil, headline: Headline? = nil, into texture: any MTLTexture) throws -> TimeInterval {
         let target = MTLRenderPassDescriptor()
         target.colorAttachments[0].texture = texture
         target.colorAttachments[0].loadAction = .dontCare
@@ -255,7 +258,7 @@ public final class Press: Sendable {
         _ = try program(for: look.texture)
         if look.texture == .linocut { _ = try strokes(stencils, Job(look, on: sheet, pixel: 1)) }
         guard let commands = queue.makeCommandBuffer() else { throw Problem.noGraphics }
-        print(stencils, look, on: sheet, frame: frame, label: label, into: target, commands)
+        print(stencils, look, on: sheet, frame: frame, label: label, headline: headline, into: target, commands)
         commands.commit()
         commands.waitUntilCompleted()
         if commands.error != nil { throw Problem.failed }
@@ -263,20 +266,22 @@ public final class Press: Sendable {
     }
 
     /// For measuring: how long the GPU works on one print.
-    public func printingTime(_ stencils: Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int) throws -> TimeInterval {
+    public func printingTime(_ stencils: Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, title: Title? = nil, long: Int) throws -> TimeInterval {
         let (width, height) = sheet.pixels(long: long), layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
         layout.usage = .renderTarget
         guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
-        return try print(stencils, look, on: sheet, label: try label(caption, look, on: sheet, width: width), into: texture)
+        let label = try label(caption, look, on: sheet, width: width)
+        return try print(stencils, look, on: sheet, label: label, headline: try headline(title, look, stencils, on: sheet, width: width, label: label), into: texture)
     }
 
     /// The finished print as a picture.
-    public func picture(_ stencils: Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, long: Int, frame: Loop.Frame = .still) throws -> CGImage {
+    public func picture(_ stencils: Stencils, _ look: Look, on sheet: Sheet, caption: Caption? = nil, title: Title? = nil, long: Int, frame: Loop.Frame = .still) throws -> CGImage {
         let (width, height) = sheet.pixels(long: long), rowBytes = width * 4
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
         layout.usage = .renderTarget
         guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
-        try print(stencils, look, on: sheet, frame: frame, label: try label(caption, look, on: sheet, width: width), into: texture)
+        let label = try label(caption, look, on: sheet, width: width)
+        try print(stencils, look, on: sheet, frame: frame, label: label, headline: try headline(title, look, stencils, on: sheet, width: width, label: label), into: texture)
         var data = Data(count: rowBytes * height)
         data.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: rowBytes, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
         guard let provider = CGDataProvider(data: data as CFData),

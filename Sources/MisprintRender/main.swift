@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 //       Prints a photo. Without inks, Misprint picks three.
 //   MisprintRender details <photo> <folder>
 //       Prints a photo with its camera details in every size and font.
+//   MisprintRender titles <photo> <folder> <words>
+//       Prints a photo with a title in every place and size, and its subject on its own.
 //   MisprintRender pictures <folder>
 //       Makes the prints for the README, from a drawing.
 //   MisprintRender icon <folder.iconset>
@@ -29,7 +31,7 @@ func save(_ image: CGImage, _ url: URL) {
 }
 
 func explain() -> Never {
-    print("Usage: MisprintRender print <photo> <picture.png> <style, such as grain> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>\n       MisprintRender installer <picture.png>")
+    print("Usage: MisprintRender print <photo> <picture.png> <style, such as grain> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender titles <photo> <folder> <words>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>\n       MisprintRender installer <picture.png>")
     exit(1)
 }
 
@@ -89,6 +91,24 @@ case "details" where arguments.count == 3:
             }
             let caption = Caption(details, for: shot)
             save(try press.picture(stencils, plain, on: Sheet(photo: photo.aspect, caption: caption), caption: caption, long: 1350), folder.appending(path: "font-\(font)\(isFull ? "-full" : "").png"))
+        }
+    }
+case "titles" where arguments.count == 4:
+    let press = try Press(), photo = try Photo(URL(filePath: arguments[1])), loaded = try press.load(photo), folder = URL(filePath: arguments[2])
+    let subject = try await Subject(in: photo.small(Subject.longest)), mask = try subject.map { try press.load($0) }
+    if subject == nil { print("No clear subject.") }
+    for isCutOut in [false, true] where subject != nil || !isCutOut {
+        let source = try isCutOut ? subject!.cut(photo.small(480)) : photo
+        let inks = source.inks(count: 3, on: .named("Natural")).enumerated().map { Plate($1.name, x: [0, 0.004, -0.003][$0], y: [0, 0.003, 0.002][$0]) }
+        for (texture, paper) in [(Texture.grain, "Natural"), (.screenprint, "Natural"), (.photo, "White"), (.photo, "Black")] {
+            let look = Look(inks, paper: paper, texture: texture), stencils = try press.split(loaded, for: look, mask: mask, isCutOut: isCutOut)
+            for place in Title.Place.allCases {
+                let title = Title(arguments[3], place: place)
+                for format in Format.allCases {
+                    let sheet = Sheet(photo: photo.aspect, format: format, title: title)
+                    save(try press.picture(stencils, look, on: sheet, title: title, long: 900), folder.appending(path: "\(isCutOut ? "cut" : "full")-\(texture)-\(paper)-\(place)-\(format).png"))
+                }
+            }
         }
     }
 case "pictures" where arguments.count == 2:

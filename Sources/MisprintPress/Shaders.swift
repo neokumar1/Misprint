@@ -26,11 +26,17 @@ struct Job {
     float dotSize;      // of one speck, dot or square; the long side of the paper is 1
     float pixel;        // size of one pixel in the same unit
     float seed;
-    uint count, unused, hasBorder;
+    uint count;
+    uint title;         // 0 for none, 1 to 4 for the plate it belongs to, 5 for a colour of its own
+    uint outline;       // the same for its outline
+    uint hasBorder;
     uint words;         // 0 for none, 1 for a line, 2 for a card
     float4 place;       // of the words: left, top, width, height
     float4 first;       // colour, corners of the card
     float4 second;      // colour
+    float4 titlePlace;  // the same for the title
+    float4 titleColor;  // colour, and whether it's behind the subject
+    float4 outlineColor;
     Plate plates[4];
 };
 
@@ -68,17 +74,25 @@ static float4 leastSquares(thread const float3 *steps, float3 target) {
     return solve(m, goal);
 }
 
-/// Leaves the photo as it is. Where it's see-through, the colour has to be light before alpha counts, or soft edges get too dark.
-kernel void keep(texture2d<float, access::read> photo [[texture(0)]], texture2d<float, access::write> copy [[texture(1)]], uint2 at [[thread_position_in_grid]]) {
-    if (at.x >= photo.get_width() || at.y >= photo.get_height()) return;
+constexpr sampler masked(filter::linear, address::clamp_to_edge);
+
+/// A pixel of the photo, or only of its subject.
+static float4 original(texture2d<float, access::read> photo, texture2d<float> mask, uint2 at) {
     float4 stored = photo.read(at);
+    return is_null_texture(mask) ? stored : stored * mask.sample(masked, (float2(at) + 0.5) / float2(photo.get_width(), photo.get_height()), level(0)).r;
+}
+
+/// Leaves the photo as it is. Where it's see-through, the colour has to be light before alpha counts, or soft edges get too dark.
+kernel void keep(texture2d<float, access::read> photo [[texture(0)]], texture2d<float, access::write> copy [[texture(1)]], texture2d<float> mask [[texture(2)]], uint2 at [[thread_position_in_grid]]) {
+    if (at.x >= photo.get_width() || at.y >= photo.get_height()) return;
+    float4 stored = original(photo, mask, at);
     copy.write(stored.a > 0 ? float4(toLinear(min(stored.rgb / stored.a, 1.0)) * stored.a, stored.a) : 0, at);
 }
 
-kernel void split(texture2d<float, access::read> photo [[texture(0)]], texture2d<float, access::write> amountsOut [[texture(1)]],
+kernel void split(texture2d<float, access::read> photo [[texture(0)]], texture2d<float, access::write> amountsOut [[texture(1)]], texture2d<float> mask [[texture(2)]],
                   constant Job &job [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
     if (at.x >= photo.get_width() || at.y >= photo.get_height()) return;
-    float4 stored = photo.read(at);
+    float4 stored = original(photo, mask, at);
     float3 paper = job.paper.rgb;
     // Where the photo is see-through, the paper shows.
     float3 target = stored.a > 0 ? mix(paper, toLinear(min(stored.rgb / stored.a, 1.0)), stored.a) : paper;
@@ -227,6 +241,8 @@ struct Print {
     texture2d<float> amounts;
     texture2d<float> specks;
     texture2d<float> strokes;
+    texture2d<float> letters;
+    texture2d<float> mask;
     constant float *levels;     // the speck height that leaves a given share of the paper covered
     constant Job &job;
 };
@@ -403,6 +419,18 @@ static float4 plain(thread const Print &print, float2 p, float area) {
     return stored.a > 0 ? float4(min(stored.rgb / stored.a, 1.0), stored.a) : 0;
 }
 
+/// How much of a place is covered by the letters of the title, and by them and their outline, as far as the subject doesn't stand in front of them.
+static float2 written(thread const Print &print, float2 p) {
+    constant Job &job = print.job;
+    float2 at = (p - job.titlePlace.xy) / job.titlePlace.zw;
+    if (job.title == 0 || any(at <= 0) || any(at >= 1)) return 0;
+    float2 covered = print.letters.sample(smoothly, at, level(0)).rg;
+    if (job.titleColor.a == 0 || covered.g == 0) return covered;
+    float2 share = (p - job.artOrigin) / job.artSize;
+    float texels = float(print.mask.get_width()) * job.photoSize.x / job.artSize.x;
+    return covered * (1 - print.mask.sample(smoothly, job.photoOrigin + share * job.photoSize, level(log2(max(job.pixel * texels, 1.0)))).r);
+}
+
 /// What's behind a card, as through frosted glass. It's never so bright that the words on it can't be read.
 static float3 frosted(thread const Print &print, float2 p) {
     constant Job &job = print.job;
@@ -429,8 +457,9 @@ static float3 frosted(thread const Print &print, float2 p) {
 }
 
 fragment float4 press(Corner in [[stage_in]], constant Job &job [[buffer(0)]], constant float *levels [[buffer(1)]],
-                      texture2d<float> amounts [[texture(0)]], texture2d<float> specks [[texture(1)]], texture2d<float> words [[texture(2)]], texture2d<float> strokes [[texture(3)]]) {
-    Print print = { amounts, specks, strokes, levels, job };
+                      texture2d<float> amounts [[texture(0)]], texture2d<float> specks [[texture(1)]], texture2d<float> words [[texture(2)]], texture2d<float> strokes [[texture(3)]],
+                      texture2d<float> letters [[texture(4)]], texture2d<float> mask [[texture(5)]]) {
+    Print print = { amounts, specks, strokes, letters, mask, levels, job };
     float2 p = in.position.xy * job.pixel;
     // Fibres are finer than a pixel in a small picture, and there they'd only be noise.
     float fibres = (clouds(p * 1100) - 0.5) * job.paper.a * saturate(1.6 - job.pixel * 1100);
@@ -438,6 +467,8 @@ fragment float4 press(Corner in [[stage_in]], constant Job &job [[buffer(0)]], c
     if (style == 3) {
         float4 photo = plain(print, p, job.pixel);
         color = mix(color, photo.rgb, photo.a);
+        float2 letters = written(print, p);
+        color = mix(mix(color, job.outlineColor.rgb, letters.g), job.titleColor.rgb, letters.r);
     }
     for (int i = 0; i < int(job.count) && style != 3; i++) {
         constant Plate &plate = job.plates[i];
@@ -454,6 +485,9 @@ fragment float4 press(Corner in [[stage_in]], constant Job &job [[buffer(0)]], c
         case 8: covered = photocopy(print, i, q); break;
         default: covered = amount(print, i, q, job.pixel, 0);
         }
+        // The title is part of its own plate and a hole in the others.
+        float2 letters = written(print, q);
+        covered = mix(mix(covered, int(job.outline) == i + 1 ? 1.0 : 0.0, letters.g), int(job.title) == i + 1 ? 1.0 : 0.0, letters.r);
         color = mix(color, mix(color * plate.ink.rgb, plate.ink.rgb, plate.ink.a), covered * plate.strength);
     }
     float2 at = p - job.place.xy, size = job.place.zw;
