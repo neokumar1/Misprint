@@ -158,6 +158,26 @@ import UniformTypeIdentifiers
         #expect(Double(across) > Double(along) * 1.4)
     }
 
+    @Test("A light photo has no frame around it", arguments: [Texture.screenprint, .photocopy, .linocut])
+    func noFrame(_ texture: Texture) throws {
+        let look = Look([Plate("Black")], paper: "White", texture: texture), sheet = Sheet(photo: 1, hasBorder: true)
+        // It depends on whether the edge falls between two pixels that are worked out together.
+        for long in stride(from: 780, through: 860, by: 10) {
+            let print = try rgb(press.picture(flat([0.07]), look, on: sheet, long: long)), edge = Int((sheet.art.minX / sheet.paper.width * Double(long)).rounded())
+            func darkest(_ columns: some Sequence<Int>) -> Int { columns.map { x in (200..<600).count { print.pixels[$0 * print.width + x].y < 0.95 } }.max()! }
+            #expect(darkest(edge - 2...edge + 2) <= darkest(edge + 10..<400) + 20, "\(long)")
+        }
+    }
+
+    @Test func aDarkPhotoKeepsItsDetailsOnAPhotocopy() throws {
+        // A bright sky over dark bricks.
+        let photo = try press.load(Photo(picture(400, 400) { _, y in SIMD4(SIMD3(repeating: y < 100 ? 0.95 : y / 50 % 2 == 0 ? 0.16 : 0.3), 1) }))
+        let look = Look([Plate("Black")], paper: "White", texture: .photocopy, coarseness: 0.3, hasBorder: false)
+        let rows = try averages(press.picture(press.split(photo, for: look), look, on: Sheet(photo: 1, hasBorder: false), long: 800), grid: 8).map(\.y)
+        let even = rows[4 * 8..<5 * 8].reduce(0, +) / 8, odd = rows[5 * 8..<6 * 8].reduce(0, +) / 8
+        #expect(odd - even > 0.3, "\(even) and \(odd)")
+    }
+
     @Test func flatLayersAreFlat() throws {
         // Full ink or bare paper, and next to nothing between them but the edges.
         let between = try disc(.screenprint).pixels.count { $0.y > 0.3 && $0.y < 0.85 }

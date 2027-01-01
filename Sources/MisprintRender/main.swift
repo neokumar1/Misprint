@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 // Developer tool.
 //
-//   MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
+//   MisprintRender print <photo> <picture.png> <style> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]
 //       Prints a photo. Without inks, Misprint picks three.
 //   MisprintRender details <photo> <folder>
 //       Prints a photo with its camera details in every size and font.
@@ -29,7 +29,7 @@ func save(_ image: CGImage, _ url: URL) {
 }
 
 func explain() -> Never {
-    print("Usage: MisprintRender print <photo> <picture.png> <grain|dots|dither> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>\n       MisprintRender installer <picture.png>")
+    print("Usage: MisprintRender print <photo> <picture.png> <style, such as grain> <coarseness> <paper> <size> <pixels> [ink[:x:y] ...]\n       MisprintRender looks <photo> <folder>\n       MisprintRender time <photo>\n       MisprintRender details <photo> <folder>\n       MisprintRender pictures <folder>\n       MisprintRender icon <folder.iconset>\n       MisprintRender installer <picture.png>")
     exit(1)
 }
 

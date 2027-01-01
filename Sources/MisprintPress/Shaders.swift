@@ -297,13 +297,21 @@ static float broad(thread const Print &print, int i, float2 p, float area) {
     return mix(rounded(print.amounts, smoothly, at, uint(l))[i], rounded(print.amounts, smoothly, at, uint(l) + 1)[i], fract(l));
 }
 
+/// The same as broad in a quarter of the time. It has kinks, so nothing may print it directly.
+static float around(thread const Print &print, int i, float2 p, float area) {
+    constant Job &job = print.job;
+    float2 at = job.photoOrigin + (p - job.artOrigin) / job.artSize * job.photoSize;
+    return print.amounts.sample(smoothly, at, level(log2(max(area * float(print.amounts.get_width()) * job.photoSize.x / job.artSize.x, 1.0))))[i];
+}
+
 /// What someone who cuts a picture by hand would see: the shapes stand out more, and a dark picture isn't only dark.
-static float exaggerated(thread const Print &print, int i, float2 p, float fine, float area, float strength, float exposure) {
-    float cut = print.job.plates[i].cut, d = saturate(fine + strength * (fine - broad(print, i, p, area)));
+static float exaggerated(thread const Print &print, int i, float2 p, float fine, float area, float strength, float cut, float exposure) {
+    float d = saturate(fine + strength * (fine - broad(print, i, p, area)));
     float power = mix(1.0, log(0.5) / log(max(cut, 1 - cut)), exposure);
     return cut > 0.5 ? pow(d, power) : 1 - pow(1 - d, power);
 }
 
+/// Ask this last: how soft an edge is comes from its neighbours, and they have to have worked it out, too.
 static bool isOutside(constant Job &job, float2 p) {
     float2 share = (p - job.artOrigin) / job.artSize;
     return job.hasBorder != 0 && (any(share < 0) || any(share > 1));
@@ -349,30 +357,29 @@ static float hatch(thread const Print &print, int i, float2 p) {
 
 static float linocut(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
-    if (isOutside(job, p)) return 0;
-    float d = exaggerated(print, i, p, amount(print, i, p, max(job.dotSize * 0.3, job.pixel), 0.1), 0.06, 0.8, 0.5);
+    float d = exaggerated(print, i, p, amount(print, i, p, max(job.dotSize * 0.3, job.pixel), 0.1), 0.06, 0.8, job.plates[i].cut, 0.5);
     // Where nearly everything is cut away, a few ridges stay. Bare paper stays bare.
     if (d < 0.03) d = broad(print, i, p, 0.03) > 0.004 ? 0.06 * smoothstep(0.5, 0.7, patches(p * 9 + float(i) * 3.3)) : 0;
     float2 both = rounded(print.strokes, smoothly, p, 0).rg;
     float height = i % 2 == 0 ? both.r : both.g;
     if (i > 1) height = 1 - height;
     float soft = max(fwidth(height) * 0.7, 1e-4);
-    return smoothstep(-soft, soft, d - height);
+    return isOutside(job, p) ? 0 : smoothstep(-soft, soft, d - height);
 }
 
 static float screenprint(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
-    if (isOutside(job, p)) return 0;
-    float d = exaggerated(print, i, p, broad(print, i, p, max(job.dotSize, job.pixel)), 0.1, 1, 1), soft = max(fwidth(d) * 0.7, 1e-4);
-    return smoothstep(-soft, soft, d - 0.5);
+    float d = exaggerated(print, i, p, broad(print, i, p, max(job.dotSize, job.pixel)), 0.1, 1, job.plates[i].cut, 1), soft = max(fwidth(d) * 0.7, 1e-4);
+    return isOutside(job, p) ? 0 : smoothstep(-soft, soft, d - 0.5);
 }
 
 static float photocopy(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
-    if (isOutside(job, p)) return 0;
+    // The exposure follows what's around, or a dark photo would turn into one black shape.
+    float cut = clamp(mix(job.plates[i].cut, around(print, i, p, 0.2), 0.8), 0.1, 0.97);
     // A copier sees edges better than areas: they get darker, and the middle of a solid washes out.
-    float d = 0.5 + 2.2 * (exaggerated(print, i, p, amount(print, i, p, max(job.dotSize, job.pixel), 0), 0.04, 1.6, 1) - 0.5), around = broad(print, i, p, 0.03);
-    d = saturate(d) * (1 - 0.3 * smoothstep(0.55, 1.0, around) * patches(p * 6 + float(i) * 5.1 + job.seed * 3));
+    float d = 0.5 + 2.2 * (exaggerated(print, i, p, amount(print, i, p, max(job.dotSize, job.pixel), 0), 0.04, 1.6, cut, 1) - 0.5), near = around(print, i, p, 0.03);
+    d = saturate(d) * (1 - 0.3 * smoothstep(0.55, 1.0, near) * patches(p * 6 + float(i) * 5.1 + job.seed * 3));
     float column = p.x * 14 + job.seed * 0.37, own = hash(float2(floor(column), float(i) + job.seed));
     float streak = own > 0.4 ? 0 : 1 - smoothstep(0.0, 0.0011, abs(fract(column) - 0.1 - 2 * own) / 14);
     d -= 0.35 * streak * smoothstep(0.4, 0.8, clouds(float2(floor(column) * 3.7, p.y * 2 + job.seed)));
@@ -380,7 +387,7 @@ static float photocopy(thread const Print &print, int i, float2 p) {
     // Toner clumps. It doesn't fall as evenly as grain.
     float height = 0.5 + 1.1 * (patches(q * 0.5) - 0.5), dust = hash(floor(q / 1.7) + job.seed);
     float soft = max(fwidth(height) * 0.6, 1e-4), covered = smoothstep(-soft, soft, d * 1.04 - 0.02 - height);
-    return max(covered, dust > 0.9965 ? 1.0 : 0.0);
+    return isOutside(job, p) ? 0 : max(covered, dust > 0.9965 ? 1.0 : 0.0);
 }
 
 /// The photo as it is. Alpha says where there is one.
