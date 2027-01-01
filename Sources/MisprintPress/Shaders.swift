@@ -369,7 +369,9 @@ static float linocut(thread const Print &print, int i, float2 p) {
 
 static float screenprint(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
-    float d = exaggerated(print, i, p, broad(print, i, p, max(job.dotSize, job.pixel)), 0.1, 1, job.plates[i].cut, 1), soft = max(fwidth(d) * 0.7, 1e-4);
+    // Like the exposure of a photocopy, or a dark photo would be one flat shape.
+    float cut = clamp(mix(job.plates[i].cut, broad(print, i, p, 0.3), 0.7), 0.1, 0.97);
+    float d = exaggerated(print, i, p, broad(print, i, p, max(job.dotSize, job.pixel)), 0.1, 1, cut, 1), soft = max(fwidth(d) * 0.7, 1e-4);
     return isOutside(job, p) ? 0 : smoothstep(-soft, soft, d - 0.5);
 }
 
