@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import MisprintPress
+@testable import MisprintPress
 import SwiftUI
 import Testing
 @testable import Misprint
@@ -84,6 +84,47 @@ private func open(_ studio: Studio) async throws {
         studio.open(photo)
         try await wait("The second photo is open") { !studio.isOpening }
         #expect(studio.look.plates.prefix(2).map(\.ink) == ["Leaf", "Brown"])
+    }
+
+    /// The left half of the photo, which is red.
+    private nonisolated static let half = Subject(width: 90, height: 60, shares: (0..<90 * 60).map { $0 % 90 < 45 ? 255 : 0 })
+
+    @Test func cutsOutTheSubjectOfOnePhoto() async throws {
+        let studio = Studio(defaults: UserDefaults(suiteName: UUID().uuidString)!, find: { _ in Self.half })
+        try await open(studio)
+        let before = studio.settings
+        await studio.setCutOut(true)
+        #expect(studio.subjects == .found && studio.settings.isCutOut == true)
+        #expect(studio.look.plates.map(\.ink) != before.look.plates.map(\.ink), "There's no blue left to print")
+        try await wait("It's printed") { studio.proof?.settings == studio.settings }
+        studio.undo.undo()
+        #expect(studio.settings == before)
+        studio.undo.redo()
+        studio.open(photo)
+        try await wait("The second photo is open") { !studio.isOpening }
+        #expect(studio.settings.isCutOut == nil && studio.subjects == .unknown)
+    }
+
+    @Test func aPhotoWithoutASubjectStaysAsItIs() async throws {
+        let studio = Studio(defaults: UserDefaults(suiteName: UUID().uuidString)!, find: { _ in nil })
+        try await open(studio)
+        let before = studio.settings
+        await studio.setCutOut(true)
+        #expect(studio.settings == before && studio.subjects == .none && studio.whyNotBehind != nil && !studio.undo.canUndo)
+    }
+
+    @Test func aTitleIsForOnePhotoAndItsLookForAll() async throws {
+        let name = UUID().uuidString, studio = makeStudio(UserDefaults(suiteName: name)!)
+        try await open(studio)
+        let ink = studio.look.plates[0].ink
+        studio.setTitle { $0.text = "Red and Blue"; $0.place = .across; $0.font = .futura; $0.ink = ink }
+        #expect(studio.proof?.settings.title?.text == "Red and Blue")
+        studio.setInk(.named("Leaf"), of: 0)
+        #expect(studio.title.ink == "Leaf", "It stays on its plate")
+        #expect(makeStudio(UserDefaults(suiteName: name)!).title == Title(place: .across, font: .futura))
+        studio.open(photo)
+        try await wait("The second photo is open") { !studio.isOpening }
+        #expect(studio.title == Title(place: .across, font: .futura))
     }
 
     @Test func alwaysHasOneToFourInks() async throws {

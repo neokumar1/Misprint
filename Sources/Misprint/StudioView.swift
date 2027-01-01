@@ -61,7 +61,7 @@ private struct PaperView: View {
         if let press = studio.press, let proof = studio.proof {
             let sheet = proof.sheet
             PrintView(press: press, impression: Impression(stencils: proof.stencils, look: proof.settings.look, sheet: sheet, frame: studio.frame.map(Loop.frame) ?? .still,
-                                                           highlight: studio.isMoving ? nil : studio.pointedAt.map { Highlight(plate: $0, fade: 0.8) }, caption: proof.caption),
+                                                           highlight: studio.isMoving ? nil : studio.pointedAt.map { Highlight(plate: $0, fade: 0.8) }, caption: proof.caption, title: proof.settings.title),
                       label: label(proof)) { studio.touch($0) }
                 .overlay { if let picked = studio.picked, studio.isMoving, studio.look.plates.indices.contains(picked) { RegisterMark(plate: studio.look.plates[picked], sheet: sheet) } }
                 .overlay {
@@ -75,7 +75,8 @@ private struct PaperView: View {
 
     private func label(_ proof: Studio.Proof) -> String {
         let look = proof.settings.look, print = look.texture == .photo ? "Photo on \(look.paper) paper" : "Print in \(look.plates.map(\.ink).formatted(.list(type: .and)))"
-        return [print, proof.caption?.text].compactMap(\.self).joined(separator: ". ")
+        let title = proof.settings.title.flatMap { $0.words.isEmpty ? nil : "Title: \($0.words.joined(separator: " "))" }
+        return [print, title, proof.caption?.text].compactMap(\.self).joined(separator: ". ")
     }
 }
 

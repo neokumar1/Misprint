@@ -200,9 +200,17 @@ private struct PaperButton: View {
                         .accessibilityAddTraits(choice == paper ? .isSelected : [])
                     }
                 }
+                Toggle("Only the subject", isOn: Binding { studio.settings.isCutOut == true } set: { isCutOut in Task { await studio.setCutOut(isCutOut) } })
+                    .tint(.gray)
+                    .disabled(studio.subjects == .none)
+                if studio.subjects == .none {
+                    Text("Misprint can’t find a clear subject in this photo.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 Toggle("Paper border", isOn: Binding { studio.look.hasBorder } set: { hasBorder in studio.change { $0.look.hasBorder = hasBorder } }).tint(.gray)
             }
+            .frame(width: 210)
             .padding(16)
+            .task { await studio.findSubject() }
         }
     }
 }

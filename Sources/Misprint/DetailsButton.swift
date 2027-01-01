@@ -26,24 +26,7 @@ struct DetailsForm: View {
             .pickerStyle(.segmented)
             .buttonSizing(.flexible)
             Group {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(Typeface.allCases, id: \.self) { font in
-                        Button { studio.setDetails { $0.font = font } } label: {
-                            Text(font.title)
-                                .font(Font(font.font(12.5) as CTFont))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .padding(.horizontal, 6)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 34)
-                                .overlay { Rectangle().strokeBorder(.primary.opacity(font == details.font ? 1 : 0.25), lineWidth: font == details.font ? 2 : 1) }
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(BlockButtonStyle())
-                        .accessibilityLabel("Font: \(font.title)")
-                        .accessibilityAddTraits(font == details.font ? .isSelected : [])
-                    }
-                }
+                FontGrid(current: details.font) { font in studio.setDetails { $0.font = font } }
                 if !shot.isKnown {
                     Text("This photo doesn’t say how it was taken. Type what you want to show.")
                         .font(.callout)
@@ -77,6 +60,34 @@ struct DetailsForm: View {
         case .photographer: "Your name"
         case .place: "City, country"
         default: "Not in the file"
+        }
+    }
+}
+
+/// Every font, set in itself.
+struct FontGrid: View {
+    let current: Typeface
+    var isStrong = false
+    let choose: (Typeface) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+            ForEach(Typeface.allCases, id: \.self) { font in
+                Button { choose(font) } label: {
+                    Text(font.title)
+                        .font(Font(font.font(12.5, isStrong: isStrong) as CTFont))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .overlay { Rectangle().strokeBorder(.primary.opacity(font == current ? 1 : 0.25), lineWidth: font == current ? 2 : 1) }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(BlockButtonStyle())
+                .accessibilityLabel("Font: \(font.title)")
+                .accessibilityAddTraits(font == current ? .isSelected : [])
+            }
         }
     }
 }

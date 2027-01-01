@@ -20,6 +20,7 @@ struct StudioToolbar: ToolbarContent {
             ToolbarItem(placement: .navigation) {
                 FormatPicker(studio: studio).pickerStyle(.menu).help("The shape of the sheet")
             }
+            ToolbarItem(placement: .navigation) { TitleButton(studio: studio) }
             ToolbarItem(placement: .navigation) { DetailsButton(studio: studio) }
             if studio.isSaving || studio.notice != nil {
                 ToolbarItem(placement: .principal) { NoticeView(studio: studio) }

@@ -11,6 +11,15 @@ struct Settings: Codable, Equatable {
     var crop = Crop()
     /// Optional, so settings from before there were details can still be read.
     var details: Details?
+    var title: Title?
+    /// Whether only the subject is printed. It's for one photo, like the crop.
+    var isCutOut: Bool?
+
+    /// What stays when another photo is opened.
+    mutating func startOver() {
+        (crop, isCutOut) = (Crop(), nil)
+        (details, title) = (details?.forNextPhoto, title?.forNextPhoto)
+    }
 
     static let first = Settings(look: Look([Plate("Blue"), Plate("Hot Pink", x: 0.006, y: 0.004), Plate("Yellow", x: -0.004, y: 0.003)], picksInks: true))
 }
@@ -22,7 +31,7 @@ final class Studio {
     struct Proof {
         var stencils: Press.Stencils, settings: Settings, shot: Shot
         var caption: Caption? { settings.details.flatMap { Caption($0, for: shot) } }
-        var sheet: Sheet { Sheet(photo: stencils.aspect, format: settings.format, crop: settings.crop, hasBorder: settings.look.hasBorder, caption: caption) }
+        var sheet: Sheet { Sheet(photo: stencils.aspect, format: settings.format, crop: settings.crop, hasBorder: settings.look.hasBorder, caption: caption, title: settings.title) }
     }
 
     private(set) var press: Press?
@@ -31,6 +40,9 @@ final class Studio {
     private(set) var proof: Proof?
     private(set) var isOpening = false
     var problem: String?
+    /// Whether the photo has a clear subject. It's only looked for when someone needs it.
+    enum Subjects { case unknown, looking, none, found }
+    private(set) var subjects = Subjects.unknown
     /// A short message that goes away by itself, and the file it's about.
     private(set) var notice: Notice?
     /// How many files are being made. The app waits for them before it quits.
@@ -54,6 +66,11 @@ final class Studio {
     @ObservationIgnored let undo = { $0.groupsByEvent = false; return $0 }(UndoManager())
     /// A small copy of the photo. It's enough to pick inks, and it knows how the photo was taken.
     @ObservationIgnored private var photo: Photo?
+    /// A larger one, to find the subject in, and the subject itself.
+    @ObservationIgnored private var middle: Photo?
+    @ObservationIgnored private var subject: Subject?
+    @ObservationIgnored private var mask: Press.Mask?
+    @ObservationIgnored private var finding: Task<Void, Never>?
     @ObservationIgnored private var loaded: Press.Loaded?
     @ObservationIgnored private var before: Settings?
     @ObservationIgnored private var splitting: (task: Task<Void, Never>, recipe: [String])?
@@ -64,15 +81,16 @@ final class Studio {
     @ObservationIgnored private var small: Press.Loaded?
     /// Nothing is kept without them.
     @ObservationIgnored private let defaults: UserDefaults?
+    /// What finds the subject in a photo.
+    @ObservationIgnored private let find: @Sendable (Photo) async throws -> Subject?
     /// Where photos go instead, if this studio isn't the place for them.
     @ObservationIgnored var openElsewhere: ((@escaping @Sendable () async throws -> Photo) -> Void)?
 
-    init(defaults: UserDefaults? = .standard, settings first: Settings = .first, press: Press? = nil) {
-        self.defaults = defaults
+    init(defaults: UserDefaults? = .standard, settings first: Settings = .first, press: Press? = nil, find: @escaping @Sendable (Photo) async throws -> Subject? = { try await Subject(in: $0) }) {
+        (self.defaults, self.find) = (defaults, find)
         settings = defaults?.data(forKey: "settings").flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? first
         savedLooks = defaults?.data(forKey: "looks").flatMap { try? JSONDecoder().decode([NamedLook].self, from: $0) } ?? []
-        settings.crop = Crop()
-        settings.details = settings.details?.forNextPhoto
+        settings.startOver()
         do { self.press = try press ?? Press() } catch { problem = error.localizedDescription }
         // So the first look at another style doesn't wait either.
         if press == nil, let press = self.press { Task.detached(priority: .utility) { press.warmUp() } }
@@ -112,21 +130,22 @@ final class Studio {
         isOpening = true
         let settings = settings
         opening = Task {
-            let result = await Task.detached { () -> Result<(Photo, Press.Loaded, Press.Loaded, [Ink]?), any Error> in
+            let result = await Task.detached { () -> Result<(Photo, Photo, Press.Loaded, Press.Loaded, [Ink]?), any Error> in
                 do {
-                    let photo = try await read(), small = try photo.small(480)
+                    let photo = try await read(), middle = try photo.small(Subject.longest), small = try middle.small(480)
                     let inks = settings.look.picksInks && settings.look.texture != .photo ? small.inks(count: settings.look.plates.count, on: .named(settings.look.paper)) : nil
-                    return .success((small, try press.load(photo), try press.load(small), inks))
+                    return .success((small, middle, try press.load(photo), try press.load(small), inks))
                 } catch { return .failure(error) }
             }.value
             guard !Task.isCancelled else { return }
             isOpening = false
             switch result {
-            case .success((let photo, let loaded, let small, let inks)):
+            case .success((let photo, let middle, let loaded, let small, let inks)):
                 (self.photo, self.loaded, self.small) = (photo, loaded, small)
+                finding?.cancel()
+                (self.middle, subject, mask, finding, subjects) = (middle, nil, nil, nil, .unknown)
                 undo.removeAllActions()
-                self.settings.crop = Crop()
-                self.settings.details = self.settings.details?.forNextPhoto
+                self.settings.startOver()
                 if let inks { Self.use(inks, on: &self.settings.look.plates) }
                 // The brightest ink is the most fun to drag, so it's ready to be grabbed.
                 picked = isPlain ? nil : self.settings.look.plates.count - 1
@@ -188,12 +207,14 @@ final class Studio {
         guard let shown = proof?.settings else { return }
         if let splitting {
             // It takes the newest settings when it's done. Starting over with every step of a drag would never get there.
-            if splitting.recipe != Self.recipe(look) { split() }
-        } else if Self.recipe(shown.look) == Self.recipe(look) { proof?.settings = settings } else { split() }
+            if splitting.recipe != Self.recipe(settings) { split() }
+        } else if Self.recipe(shown) == Self.recipe(settings) { proof?.settings = settings } else { split() }
     }
 
-    /// What a photo has to be split for: the inks and the paper, or nothing if it stays as it is.
-    private static func recipe(_ look: Look) -> [String] { look.texture == .photo ? [] : look.plates.map(\.ink) + [look.paper] }
+    /// What a photo has to be split for: the inks and the paper, or nothing if it stays as it is, and how much of it there is.
+    private static func recipe(_ settings: Settings) -> [String] {
+        (settings.look.texture == .photo ? [] : settings.look.plates.map(\.ink) + [settings.look.paper]) + (settings.isCutOut == true ? ["subject"] : [])
+    }
 
     private func save() { defaults?.set(try? JSONEncoder().encode(settings), forKey: "settings") }
 
@@ -201,16 +222,79 @@ final class Studio {
     private func split() {
         guard let press, let loaded, let photo else { return }
         splitting?.task.cancel()
-        let look = look
+        let look = look, mask = mask, isCutOut = settings.isCutOut == true
         splitting = (Task {
-            let result = await Task.detached { Result { try press.split(loaded, for: look) } }.value
+            let result = await Task.detached { Result { try press.split(loaded, for: look, mask: mask, isCutOut: isCutOut) } }.value
             guard !Task.isCancelled else { return }
             splitting = nil
             switch result {
-            case .success(let stencils): proof = Proof(stencils: stencils, settings: settings, shot: photo.shot)
+            case .success(var stencils):
+                // The subject may have been found in the meantime.
+                stencils.mask = self.mask
+                proof = Proof(stencils: stencils, settings: settings, shot: photo.shot)
             case .failure(let error): problem = error.localizedDescription
             }
-        }, Self.recipe(look))
+        }, Self.recipe(settings))
+    }
+
+    // MARK: Subject and title
+
+    /// Looks for the subject once for each photo. It takes a few seconds the first time, and then no time at all.
+    func findSubject() async {
+        if let finding { return await finding.value }
+        guard let press, let middle else { return }
+        subjects = .looking
+        let find = find
+        let task = Task {
+            let found = await Task.detached { () -> (Subject, Press.Mask)? in
+                guard let subject = try? await find(middle) else { return nil }
+                return (try? press.load(subject)).map { (subject, $0) }
+            }.value
+            guard !Task.isCancelled else { return }
+            (subject, mask) = (found?.0, found?.1)
+            proof?.stencils.mask = mask
+            subjects = found == nil ? .none : .found
+        }
+        finding = task
+        await task.value
+    }
+
+    /// Prints only the subject, or everything again. Inks that Misprint picked are picked again for what's left.
+    func setCutOut(_ isCutOut: Bool) async {
+        if isCutOut { await findSubject() }
+        guard let photo, !isCutOut || subject != nil, isCutOut != (settings.isCutOut == true) else { return }
+        let look = look, subject = isCutOut ? subject : nil
+        let inks: [Ink]? = look.picksInks && look.texture != .photo ? await Task.detached { Self.inks(photo, subject, look) }.value : nil
+        // Something else may have been opened or chosen in the meantime.
+        guard self.photo?.image === photo.image else { return }
+        change { settings in
+            settings.isCutOut = isCutOut
+            if let inks, settings.look.plates.count == inks.count { Self.use(inks, on: &settings.look.plates) }
+        }
+    }
+
+    nonisolated private static func inks(_ photo: Photo, _ subject: Subject?, _ look: Look) -> [Ink] {
+        ((try? subject?.cut(photo)) ?? photo).inks(count: look.plates.count, on: .named(look.paper))
+    }
+
+    var title: Title { settings.title ?? Title() }
+
+    /// Why the title can't stand behind the subject, if it can't.
+    var whyNotBehind: String? {
+        switch subjects {
+        case .unknown, .looking: nil
+        case .none: "Misprint can’t find a clear subject in this photo, so there’s nothing for the title to stand behind."
+        case .found:
+            if title.place == .behind, let proof, let mask, !title.fits(behind: mask, on: proof.sheet) { "The subject leaves no room behind it here, so the title goes across." } else { nil }
+        }
+    }
+
+    func setTitle(_ edit: (inout Title) -> Void) {
+        change { settings in
+            var title = settings.title ?? Title()
+            edit(&title)
+            settings.title = title
+        }
     }
 
     // MARK: Texture and details
@@ -248,9 +332,9 @@ final class Studio {
 
     func pickInksForPhoto() {
         guard let photo else { return }
-        let look = look
+        let look = look, subject = settings.isCutOut == true ? subject : nil
         Task {
-            let inks: [Ink] = await Task.detached { photo.inks(count: look.plates.count, on: .named(look.paper)) }.value
+            let inks: [Ink] = await Task.detached { Self.inks(photo, subject, look) }.value
             // Opening another photo replaces this one, so a late wand must not rewrite the new picks.
             guard self.photo?.image === photo.image else { return }
             change { settings in
@@ -261,7 +345,12 @@ final class Studio {
     }
 
     func setInk(_ ink: Ink, of plate: Int) {
-        change { $0.look.plates[plate].ink = ink.name; $0.look.picksInks = false }
+        change {
+            // The title stays on its plate.
+            if $0.title?.ink == $0.look.plates[plate].ink { $0.title?.ink = ink.name }
+            $0.look.plates[plate].ink = ink.name
+            $0.look.picksInks = false
+        }
     }
 
     func addInk() {
@@ -315,9 +404,9 @@ final class Studio {
     /// The photo in another look, small.
     func preview(of look: Look) async -> CGImage? {
         guard let press, let small else { return nil }
-        let settings = settings
+        let settings = settings, mask = mask
         return await Task.detached {
-            try? press.picture(press.split(small, for: look), look, on: Sheet(photo: small.aspect, format: settings.format, crop: settings.crop, hasBorder: look.hasBorder), long: 480)
+            try? press.picture(press.split(small, for: look, mask: mask, isCutOut: settings.isCutOut == true), look, on: Sheet(photo: small.aspect, format: settings.format, crop: settings.crop, hasBorder: look.hasBorder), long: 480)
         }.value
     }
 
@@ -348,7 +437,7 @@ final class Studio {
         jobs += 1
         defer { jobs -= 1 }
         let long = long ?? Export.long(kind, proof.settings.format)
-        let file = try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, caption: proof.caption, long: long, named: "Misprint") }.value
+        let file = try await Task.detached { try await Export.file(kind, press, proof.stencils, proof.settings.look, on: proof.sheet, caption: proof.caption, title: proof.settings.title, long: long, named: "Misprint") }.value
         exports += 1
         return file
     }

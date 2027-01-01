@@ -134,9 +134,11 @@ public struct Title: Codable, Hashable, Sendable {
         }
         /// How easily letters get lost. A few places where they're nearly gone count for more than good ones everywhere else.
         func loss(_ name: String) -> Float {
-            let color = color(name).lab
+            // The darkest tones all look black.
+            func seen(_ color: Light) -> SIMD3<Float> { simd_max(color.lab, SIMD3(0.3, -1, -1)) }
+            let color = seen(color(name))
             return behind.reduce(0) { sum, other in
-                let step = (color - other.lab) * Light(1.3, 0.7, 0.7)
+                let step = (color - seen(other)) * Light(1.3, 0.7, 0.7)
                 return sum + exp(-simd_length(step) / 0.12)
             } / Float(max(behind.count, 1))
         }
