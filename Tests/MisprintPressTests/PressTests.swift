@@ -180,6 +180,16 @@ import UniformTypeIdentifiers
         #expect(light(340..<460, 340..<460) + 0.25 < light(0..<80, 0..<80))
     }
 
+    @Test("Strokes cover as much as they should", arguments: [0.1, 0.3, 0.5, 0.7, 0.9])
+    func strokes(_ amount: Double) throws {
+        // Without an exposure of their own, which an even picture would get.
+        let even = try flat([amount]), stencils = Press.Stencils(texture: even.texture, cuts: SIMD4(repeating: 0.5), aspect: 1)
+        let look = Look([Plate("Black")], paper: "White", texture: .linocut, coarseness: 0.3, hasBorder: false)
+        let light = try averages(press.picture(stencils, look, on: Sheet(photo: 1, hasBorder: false), long: 1600), grid: 1)[0]
+        let paper = Paper.named("White").light, ink = Ink.named("Black").printed(on: paper), share = Double((paper.y - light.y) / (paper.y - ink.y))
+        #expect(abs(share - amount) < 0.04, "\(share)")
+    }
+
     @Test func strokesAreCutAgainOnlyWhenTheyChange() throws {
         var look = Look([Plate("Black")], texture: .linocut, coarseness: 0.4)
         let stencils = try flat([0.5]), sheet = Sheet(photo: 1)

@@ -4,18 +4,20 @@ import SwiftUI
 /// The inks, the paper and the style, on glass below the print.
 struct InkBar: View {
     @Bindable var studio: Studio
-    /// For measuring in a test.
-    var isAlwaysTight = false
+    @State private var room = Double.infinity
+    @State private var need = 0.0
 
     var body: some View {
-        // Four inks with long names don't fit into a small window otherwise.
-        ViewThatFits(in: .horizontal) {
-            if !isAlwaysTight { bar(isTight: false) }
-            bar(isTight: true)
-        }
+        // Four inks with long names don't fit into a small window otherwise. ViewThatFits would swap one bar
+        // for another, and that closes a popover in the middle of trying styles.
+        bar(isTight: need > room)
+            .background { bar(isTight: false).fixedSize().hidden().accessibilityHidden(true).onGeometryChange(for: Double.self) { $0.size.width } action: { need = $0 } }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .onGeometryChange(for: Double.self) { $0.size.width } action: { room = $0 }
     }
 
-    private func bar(isTight: Bool) -> some View {
+    /// Internal, so a test can measure it.
+    func bar(isTight: Bool) -> some View {
         HStack(spacing: isTight ? 10 : 14) {
             if !studio.isPlain {
                 InkStrip(studio: studio)

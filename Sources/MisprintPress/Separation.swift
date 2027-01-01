@@ -85,7 +85,7 @@ extension Separation {
         func some(_ step: Int) -> [Light] { stride(from: 0, to: colors.count, by: step).map { colors[$0] } }
         let few = some(max(colors.count / 50, 1)), more = some(max(colors.count / 150, 1)), most = some(max(colors.count / 450, 1))
 
-        func cost(_ inks: [Ink], _ colors: [Light]) -> Float {
+        @Sendable func cost(_ inks: [Ink], _ colors: [Light]) -> Float {
             let separation = Separation(inks, on: paper)
             let error = colors.reduce(Float(0)) { sum, color in
                 sum + simd_distance_squared(color.lab, separation.color(separation.amounts(for: color)).lab)

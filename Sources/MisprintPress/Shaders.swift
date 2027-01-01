@@ -152,14 +152,14 @@ constexpr sampler smoothly(filter::linear, mip_filter::linear, address::mirrored
 constexpr sampler tiled(filter::linear, address::repeat);
 
 /// One of the smaller versions of a picture without any corners in it (a cubic B-spline in four looks).
-static float4 rounded(texture2d<float> picture, float2 at, uint smaller) {
+static float4 rounded(texture2d<float> picture, sampler edge, float2 at, uint smaller) {
     smaller = min(smaller, picture.get_num_mip_levels() - 1);
     float2 size = float2(picture.get_width(smaller), picture.get_height(smaller)), q = at * size - 0.5, cell = floor(q), f = q - cell;
     float2 a = (1 - f) * (1 - f) * (1 - f) / 6, b = (4 - 6 * f * f + 3 * f * f * f) / 6, d = f * f * f / 6, c = 1 - a - b - d;
     float2 low = (cell - 0.5 + b / (a + b)) / size, high = (cell + 1.5 + d / (c + d)) / size, share = c + d;
     float l = float(smaller);
-    return mix(mix(picture.sample(smoothly, low, level(l)), picture.sample(smoothly, float2(high.x, low.y), level(l)), share.x),
-               mix(picture.sample(smoothly, float2(low.x, high.y), level(l)), picture.sample(smoothly, high, level(l)), share.x), share.y);
+    return mix(mix(picture.sample(edge, low, level(l)), picture.sample(edge, float2(high.x, low.y), level(l)), share.x),
+               mix(picture.sample(edge, float2(low.x, high.y), level(l)), picture.sample(edge, high, level(l)), share.x), share.y);
 }
 
 // MARK: Carving
@@ -179,38 +179,46 @@ kernel void lean(texture2d<float, access::write> slopes [[texture(0)]], texture2
 kernel void settle(texture2d<float, access::write> flow [[texture(0)]], texture2d<float> slopes [[texture(1)]], uint2 at [[thread_position_in_grid]]) {
     float2 p = (float2(at) + 0.5) / float2(flow.get_width(), flow.get_height());
     float3 sum = 0;
-    for (uint l = 1; l < 6; l++) sum += rounded(slopes, p, l).rgb;
+    for (uint l = 1; l < 6; l++) sum += rounded(slopes, smoothly, p, l).rgb;
     float calm = -0.5 + 1.1 * (clouds(p * 2.3 + 4) - 0.5);
     float2 way = 3e-4 * float2(cos(2 * calm), sin(2 * calm)) - sum.xy;
     flow.write(float4(way / max(length(way), 1e-9), 0, 0), at);
 }
 
+/// The specks without any kinks between them, twice, for two different blocks. Smearing would turn every kink into teeth.
+kernel void soften(texture2d<float, access::write> soft [[texture(0)]], texture2d<float> specks [[texture(1)]], uint2 at [[thread_position_in_grid]]) {
+    float2 p = (float2(at) + 0.5) / float(soft.get_width());
+    soft.write(float4(rounded(specks, tiled, p, 0).r, rounded(specks, tiled, p.yx + 0.37, 0).r, 0, 0), at);
+}
+
 /// Strokes that follow the flow: even specks, smeared along it. Red and green are two different blocks.
-kernel void carve(texture2d<float, access::write> strokes [[texture(0)]], texture2d<float> flow [[texture(1)]], texture2d<float> specks [[texture(2)]],
+kernel void carve(texture2d<float, access::write> strokes [[texture(0)]], texture2d<float> flow [[texture(1)]], texture2d<float> soft [[texture(2)]],
                   constant Job &job [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
     float2 start = (float2(at) + 0.5) / float2(strokes.get_width(), strokes.get_height());
     float size = job.dotSize * 0.5;
+    // A wide tool can't turn as sharply as a narrow one, so it follows a calmer version of the flow.
+    float calm = log2(max(job.dotSize * 1.5 * job.photoSize.x / job.artSize.x * float(flow.get_width()), 1.0));
     float2 sum = 0;
     float total = 0;
     for (int side = -1; side < 2; side += 2) {
         float2 p = start, last = 0;
-        for (int k = 0; k < 16; k++) {
-            float2 twice = flow.sample(smoothly, job.photoOrigin + (p - job.artOrigin) / job.artSize * job.photoSize, level(0)).rg;
+        for (int k = 0; k < 20; k++) {
+            float2 twice = flow.sample(smoothly, job.photoOrigin + (p - job.artOrigin) / job.artSize * job.photoSize, level(calm)).rg;
             float c = twice.x / max(length(twice), 1e-5);
             float2 way = float2(sqrt(saturate((1 + c) / 2)), (twice.y < 0 ? -1 : 1) * sqrt(saturate((1 - c) / 2)));
             if (k == 0) way *= side; else if (dot(way, last) < 0) way = -way;
             last = way;
             if (k > 0 || side > 0) {
-                float w = 0.5 + 0.5 * cos(float(k) / 16 * M_PI_F);
+                float w = 0.5 + 0.5 * cos(float(k) / 20 * M_PI_F);
                 float2 q = p / size / 64;
-                sum += w * float2(specks.sample(tiled, q, level(0)).r, specks.sample(tiled, q.yx + 0.37, level(0)).r);
+                sum += w * soft.sample(tiled, q, level(0)).rg;
                 total += w;
             }
-            p += way * size * 0.55;
+            p += way * size * 0.44;
         }
     }
     // Averages crowd around the middle. This spreads them, so a height of 0.3 leaves about 30 percent covered.
-    strokes.write(float4(1 / (1 + exp((0.5 - sum / total) * 34.0)), 0, 0), at);
+    strokes.write(float4(1 / (1 + exp((0.5 - sum / total) * 76.0)), 0, 0), at);
 }
 
 // MARK: Textures
@@ -286,7 +294,7 @@ static float broad(thread const Print &print, int i, float2 p, float area) {
     constant Job &job = print.job;
     float2 at = job.photoOrigin + (p - job.artOrigin) / job.artSize * job.photoSize;
     float l = log2(max(area * float(print.amounts.get_width()) * job.photoSize.x / job.artSize.x, 1.0));
-    return mix(rounded(print.amounts, at, uint(l))[i], rounded(print.amounts, at, uint(l) + 1)[i], fract(l));
+    return mix(rounded(print.amounts, smoothly, at, uint(l))[i], rounded(print.amounts, smoothly, at, uint(l) + 1)[i], fract(l));
 }
 
 /// What someone who cuts a picture by hand would see: the shapes stand out more, and a dark picture isn't only dark.
@@ -345,7 +353,7 @@ static float linocut(thread const Print &print, int i, float2 p) {
     float d = exaggerated(print, i, p, amount(print, i, p, max(job.dotSize * 0.3, job.pixel), 0.1), 0.06, 0.8, 0.5);
     // Where nearly everything is cut away, a few ridges stay. Bare paper stays bare.
     if (d < 0.03) d = broad(print, i, p, 0.03) > 0.004 ? 0.06 * smoothstep(0.5, 0.7, patches(p * 9 + float(i) * 3.3)) : 0;
-    float2 both = rounded(print.strokes, p, 0).rg;
+    float2 both = rounded(print.strokes, smoothly, p, 0).rg;
     float height = i % 2 == 0 ? both.r : both.g;
     if (i > 1) height = 1 - height;
     float soft = max(fwidth(height) * 0.7, 1e-4);

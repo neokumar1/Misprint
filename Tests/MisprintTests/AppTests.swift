@@ -266,10 +266,13 @@ private func open(_ studio: Studio) async throws {
         let studio = makeStudio()
         try await open(studio)
         studio.change { $0.look.plates = ["Sunflower", "Burgundy", "Hot Pink", "Crimson"].map { Plate($0) }; $0.look.paper = "Newsprint" }
-        for picked in 0..<4 {
-            studio.picked = picked
-            let tight = NSHostingView(rootView: InkBar(studio: studio, isAlwaysTight: true).fixedSize())
-            #expect(tight.fittingSize.width <= 860 - 24, "\(tight.fittingSize.width)")
+        for texture in Texture.allCases {
+            studio.setTexture(texture)
+            for picked in 0..<4 {
+                studio.picked = picked
+                let tight = NSHostingView(rootView: InkBar(studio: studio).bar(isTight: true).fixedSize())
+                #expect(tight.fittingSize.width <= 860 - 24, "\(texture): \(tight.fittingSize.width)")
+            }
         }
     }
 

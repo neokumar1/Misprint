@@ -23,7 +23,7 @@ public final class Press: Sendable {
     public let device: any MTLDevice
     let queue: any MTLCommandQueue
     private let keeping: any MTLComputePipelineState
-    private let leaning: any MTLComputePipelineState, settling: any MTLComputePipelineState, carving: any MTLComputePipelineState
+    private let leaning: any MTLComputePipelineState, settling: any MTLComputePipelineState, softening: any MTLComputePipelineState, carving: any MTLComputePipelineState
     private let library: any MTLLibrary
     /// A program for each texture, so none of them is slowed down by the others. They're made when they're needed.
     private let programs = Mutex<[Texture: any MTLRenderPipelineState]>([:])
@@ -38,13 +38,14 @@ public final class Press: Sendable {
         let library = try device.makeLibrary(source: shaders, options: nil)
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: Specks.size, height: Specks.size, mipmapped: false)
         guard let keep = library.makeFunction(name: "keep"),
-              let lean = library.makeFunction(name: "lean"), let settle = library.makeFunction(name: "settle"), let carve = library.makeFunction(name: "carve"), let specks = device.makeTexture(descriptor: layout),
+              let lean = library.makeFunction(name: "lean"), let settle = library.makeFunction(name: "settle"), let soften = library.makeFunction(name: "soften"), let carve = library.makeFunction(name: "carve"), let specks = device.makeTexture(descriptor: layout),
               let levels = device.makeBuffer(bytes: Specks.shared.levels, length: Specks.shared.levels.count * MemoryLayout<Float>.stride) else { throw Problem.noGraphics }
         specks.replace(region: MTLRegionMake2D(0, 0, Specks.size, Specks.size), mipmapLevel: 0, withBytes: Specks.shared.heights, bytesPerRow: Specks.size * MemoryLayout<Float>.stride)
         (self.device, self.queue, self.library, self.specks, self.levels) = (device, queue, library, specks, levels)
         keeping = try device.makeComputePipelineState(function: keep)
         leaning = try device.makeComputePipelineState(function: lean)
         settling = try device.makeComputePipelineState(function: settle)
+        softening = try device.makeComputePipelineState(function: soften)
         carving = try device.makeComputePipelineState(function: carve)
     }
 
@@ -99,8 +100,8 @@ public final class Press: Sendable {
         struct Map: Sendable { nonisolated(unsafe) let texture: any MTLTexture }
         struct Cut: Equatable { var size: Float, art: SIMD4<Float>, photo: SIMD4<Float> }
 
-        /// Which way the shapes in the picture run, and the strokes that follow them.
-        let maps = Mutex<(flow: Map?, strokes: Map?, cut: Cut?)>((nil, nil, nil))
+        /// Which way the shapes in the picture run, what the strokes are made of, and the strokes.
+        let maps = Mutex<(flow: Map?, soft: Map?, strokes: Map?, cut: Cut?)>((nil, nil, nil, nil))
     }
 
     public func load(_ photo: Photo) throws -> Loaded {
@@ -150,11 +151,14 @@ public final class Press: Sendable {
     }
 
     /// Adds the smaller versions that keep a small print from flickering.
+    private func shrink(_ texture: any MTLTexture, _ commands: any MTLCommandBuffer) {
+        guard texture.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() else { return }
+        encoder.generateMipmaps(for: texture)
+        encoder.endEncoding()
+    }
+
     private func finish(_ texture: any MTLTexture, _ commands: any MTLCommandBuffer) throws {
-        if texture.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
-            encoder.generateMipmaps(for: texture)
-            encoder.endEncoding()
-        }
+        shrink(texture, commands)
         commands.commit()
         commands.waitUntilCompleted()
         if commands.error != nil { throw Problem.failed }
@@ -203,17 +207,17 @@ public final class Press: Sendable {
             if maps.flow == nil {
                 let picture = stencils.texture, scale = min(256 / Double(max(picture.width, picture.height)), 1)
                 let (width, height) = (Int(Double(picture.width) * scale), Int(Double(picture.height) * scale))
-                let slopes = try map(.rgba16Float, width, height, mipmapped: true), flow = try map(.rg16Float, width, height)
+                let slopes = try map(.rgba16Float, width, height, mipmapped: true), flow = try map(.rg16Float, width, height, mipmapped: true)
                 try run(leaning, [picture], into: slopes)
-                if slopes.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
-                    encoder.generateMipmaps(for: slopes)
-                    encoder.endEncoding()
-                }
+                shrink(slopes, commands)
                 try run(settling, [slopes], into: flow)
-                maps.flow = Block.Map(texture: flow)
+                shrink(flow, commands)
+                let soft = try map(.rg16Float, 4 * Specks.size, 4 * Specks.size)
+                try run(softening, [specks], into: soft)
+                (maps.flow, maps.soft) = (Block.Map(texture: flow), Block.Map(texture: soft))
             }
             let strokes = try map(.rg16Unorm, 1536, 1536)
-            try run(carving, [maps.flow!.texture, specks], into: strokes)
+            try run(carving, [maps.flow!.texture, maps.soft!.texture], into: strokes)
             commands.commit()
             (maps.strokes, maps.cut) = (Block.Map(texture: strokes), cut)
             return maps.strokes!
