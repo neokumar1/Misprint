@@ -62,6 +62,13 @@ static float4 leastSquares(thread const float3 *steps, float3 target, int count)
     return solve(m, goal);
 }
 
+/// Leaves the photo as it is. Where it's see-through, the colour has to be light before alpha counts, or soft edges get too dark.
+kernel void keep(texture2d<float, access::read> photo [[texture(0)]], texture2d<float, access::write> copy [[texture(1)]], uint2 at [[thread_position_in_grid]]) {
+    if (at.x >= photo.get_width() || at.y >= photo.get_height()) return;
+    float4 stored = photo.read(at);
+    copy.write(stored.a > 0 ? float4(toLinear(min(stored.rgb / stored.a, 1.0)) * stored.a, stored.a) : 0, at);
+}
+
 kernel void split(texture2d<float, access::read> photo [[texture(0)]], texture2d<float, access::write> amountsOut [[texture(1)]],
                   constant Job &job [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
     if (at.x >= photo.get_width() || at.y >= photo.get_height()) return;

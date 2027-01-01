@@ -17,6 +17,15 @@ import Testing
         #expect(average > Float(160) / 255)
     }
 
+    /// Soft edges of a cut-out picture mix with the paper, and white ones can't be seen on white.
+    @Test(arguments: [32, 128]) func seeThroughWhiteStaysWhite(long: Int) throws {
+        let soft = picture(128, 128) { x, _ in SIMD4<Float>(1, 1, 1, Float(x % 64 + 1) / 64) }
+        let look = Look([Plate("Black")], paper: "White", texture: .photo, hasBorder: false)
+        let image = try press.picture(press.split(press.load(Photo(soft)), for: look), look, on: Sheet(photo: 1, hasBorder: false), long: long)
+        let darkest = rgb(image).pixels.map { min($0.x, $0.y, $0.z) }.min()!
+        #expect(darkest > 0.98)
+    }
+
     @Test func aRequestedCaptionThatCannotBeDrawnThrows() throws {
         var details = Details(style: .centered)
         details.type("Neo", for: .photographer)

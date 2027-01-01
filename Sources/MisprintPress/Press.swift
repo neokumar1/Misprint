@@ -21,7 +21,7 @@ public final class Press: Sendable {
 
     public let device: any MTLDevice
     let queue: any MTLCommandQueue
-    private let splitting: any MTLComputePipelineState, printing: any MTLRenderPipelineState
+    private let splitting: any MTLComputePipelineState, keeping: any MTLComputePipelineState, printing: any MTLRenderPipelineState
     // Safe to share: nothing writes to these, or to a photo's textures, once they're filled.
     nonisolated(unsafe) private let specks: any MTLTexture
     nonisolated(unsafe) private let levels: any MTLBuffer
@@ -34,11 +34,12 @@ public final class Press: Sendable {
         printer.fragmentFunction = library.makeFunction(name: "press")
         printer.colorAttachments[0].pixelFormat = Self.format
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: Specks.size, height: Specks.size, mipmapped: false)
-        guard let split = library.makeFunction(name: "split"), let specks = device.makeTexture(descriptor: layout),
+        guard let split = library.makeFunction(name: "split"), let keep = library.makeFunction(name: "keep"), let specks = device.makeTexture(descriptor: layout),
               let levels = device.makeBuffer(bytes: Specks.shared.levels, length: Specks.shared.levels.count * MemoryLayout<Float>.stride) else { throw Problem.noGraphics }
         specks.replace(region: MTLRegionMake2D(0, 0, Specks.size, Specks.size), mipmapLevel: 0, withBytes: Specks.shared.heights, bytesPerRow: Specks.size * MemoryLayout<Float>.stride)
         (self.device, self.queue, self.specks, self.levels) = (device, queue, specks, levels)
         splitting = try device.makeComputePipelineState(function: split)
+        keeping = try device.makeComputePipelineState(function: keep)
         printing = try device.makeRenderPipelineState(descriptor: printer)
     }
 
@@ -66,21 +67,12 @@ public final class Press: Sendable {
 
     /// Splits a photo into the inks of a look. Only the inks and the paper matter for this, and whether there are inks at all.
     public func split(_ photo: Loaded, for look: Look) throws -> Stencils {
-        let photoMode = look.texture == .photo
-        let texture = try stencil(width: photo.texture.width, height: photo.texture.height, photo: photoMode)
-        if photoMode {
-            // Nothing to split. It only gets its smaller versions.
-            // Copies need the same format; the sRGB flag is only for filtering.
-            guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeBlitCommandEncoder(),
-                  let copy = texture.makeTextureView(pixelFormat: .rgba8Unorm) else { throw Problem.noGraphics }
-            encoder.copy(from: photo.texture, sourceSlice: 0, sourceLevel: 0, to: copy, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: 1)
-            encoder.endEncoding()
-            try finish(texture, commands)
-            return Stencils(texture: texture, aspect: photo.aspect)
-        }
+        let isPlain = look.texture == .photo
+        // The colours of a photo are averaged as light, and the amounts of ink as they are.
+        let texture = try stencil(width: photo.texture.width, height: photo.texture.height, format: isPlain ? .rgba8Unorm_srgb : .rgba8Unorm)
         guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else { throw Problem.noGraphics }
         var job = Job(look, on: Sheet(photo: photo.aspect), pixel: 1)
-        encoder.setComputePipelineState(splitting)
+        encoder.setComputePipelineState(isPlain ? keeping : splitting)
         encoder.setTextures([photo.texture, texture], range: 0..<2)
         encoder.setBytes(&job, length: MemoryLayout<Job>.stride, index: 0)
         encoder.dispatchThreads(MTLSize(width: texture.width, height: texture.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
@@ -103,10 +95,9 @@ public final class Press: Sendable {
         return Stencils(texture: texture, aspect: Double(width) / Double(height))
     }
 
-    private func stencil(width: Int, height: Int, photo: Bool = false) throws -> any MTLTexture {
-        let format: MTLPixelFormat = photo ? .rgba8Unorm_srgb : .rgba8Unorm
+    private func stencil(width: Int, height: Int, format: MTLPixelFormat = .rgba8Unorm) throws -> any MTLTexture {
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: true)
-        layout.usage = photo ? [.shaderRead, .shaderWrite, .pixelFormatView] : [.shaderRead, .shaderWrite]
+        layout.usage = [.shaderRead, .shaderWrite]
         guard let texture = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
         return texture
     }
