@@ -1,5 +1,18 @@
 # Changes
 
+## 1.0.1
+
+Truer photos, calmer saving and two new keys.
+
+- Photos with the Photo texture keep their brightness when they're printed smaller. Fine patterns used to come out too dark
+- Press 0 to let go of the ink and move the photo, and Delete to put an ink back in place
+- Saving or copying a large picture no longer holds up the window
+- A print you dragged into another app stays available for a day, even if you open Misprint again
+- Inks that are still being picked for one photo no longer end up on the next one
+- If a picture can't be opened or a print can't be made, Misprint says what went wrong
+- If the camera details can't be drawn, Misprint tells you instead of saving the print without them
+- The Print menu no longer has ⌘ shortcuts for picking and moving inks. The same keys work without ⌘
+
 ## 1.0.0
 
 The first version.

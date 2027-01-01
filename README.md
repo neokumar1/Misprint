@@ -107,8 +107,9 @@ Your original is never changed. What you save is made from new pixels, so the hi
 
 | Key | What it does |
 |---|---|
-| 1 to 4 | Pick an ink. Esc lets go, and then you move the photo |
+| 1 to 4 | Pick an ink. 0 or Esc lets go, and then you move the photo |
 | Arrows | Move it a little, with Shift ten times as far |
+| Delete | Put the ink back in place |
 | + and − | Zoom the photo |
 | Space | Play or stop |
 | ⌘S, ⇧⌘S, ⌥⌘S | Save a picture, a video or a GIF |
