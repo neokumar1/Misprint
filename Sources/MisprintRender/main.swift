@@ -100,7 +100,7 @@ case "pictures" where arguments.count == 2:
         guard CGImageDestinationFinalize(file) else { fatalError("Can't write \(name)") }
     }
     let plates = [Plate("Blue"), Plate("Hot Pink", x: 0.006, y: 0.004), Plate("Yellow", x: -0.004, y: 0.003)]
-    for texture in [Texture.grain, .dots, .dither] {
+    for texture in Texture.allCases where texture != .photo {
         let look = Look(plates, texture: texture, coarseness: 0.6)
         jpeg(try press.picture(press.split(loaded, for: look), look, on: Sheet(photo: photo.aspect), long: 900), "\(texture).jpg")
     }

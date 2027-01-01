@@ -10,20 +10,29 @@ Misprint prints your photos with real inks, a little out of line, the way a riso
 
 ## What it does
 
-- **Picks the inks.** Misprint chooses inks that suit your photo and prints it straight away. Change them whenever you like: one to four of 27.
+- **Picks the inks.** Misprint chooses inks that suit your photo and prints it straight away. Change them whenever you like: one to four of 28.
+- **Prints in nine styles,** from fine grain to linocut. Eighteen looks give you a start.
 - **Lets you grab an ink.** Click one, then drag the print. The arrow keys move it in tiny steps, and a double-click puts it back.
 - **Moves.** Press Space, and the print is made again and again, never quite the same, like hand-printed animation.
 - **Shows how the photo was taken**, if you want: the camera and its settings, as a line below the photo or a card on it. That works on plain photos, too.
 - **Fits where you post:** square, 4:5, story or wide. Save a PNG, an MP4 or a GIF, copy it, or drag it straight into another app.
 - **Remembers your look.** The next photo starts with your last one, and you can keep looks under a name.
 
-<img src="docs/pictures/window.jpg" width="900" alt="The window in dark mode. The print is in the middle, and below it is a glass bar with the inks Blue, Hot Pink and Yellow, the paper, the texture and a play button.">
+## Nine ways to print
 
-There are three textures, from very fine to very coarse.
+<img src="docs/pictures/window.jpg" width="900" alt="The window in dark mode. Below the print is a glass bar with the inks Blue, Hot Pink and Yellow, the paper, the style and a play button. The style is open and shows small pictures of the same fruit: Grain, Dots, Lines, Hatch, Linocut, Screenprint, Photocopy, Dither, Smooth and Photo.">
 
-| Grain | Dots | Dither |
+Click the style in the bar to see your own photo in all of them. You can grab an ink and play the loop in each one, and the slider takes it from fine to coarse.
+
+| Grain | Dots | Lines |
 |---|---|---|
-| <img src="docs/pictures/grain.jpg" alt="The fruit, printed in fine irregular specks."> | <img src="docs/pictures/dots.jpg" alt="The fruit, printed in rows of round dots."> | <img src="docs/pictures/dither.jpg" alt="The fruit, printed in small squares."> |
+| <img src="docs/pictures/grain.jpg" alt="The fruit, printed in fine irregular specks."> | <img src="docs/pictures/dots.jpg" alt="The fruit, printed in rows of round dots."> | <img src="docs/pictures/lines.jpg" alt="The fruit, printed in lines that get thicker where it's dark, like on a banknote."> |
+| **Hatch** | **Linocut** | **Screenprint** |
+| <img src="docs/pictures/hatch.jpg" alt="The fruit, printed in pen strokes that cross where it's dark."> | <img src="docs/pictures/linocut.jpg" alt="The fruit, printed in carved strokes that curve around the orange and the lemon."> | <img src="docs/pictures/screenprint.jpg" alt="The fruit as flat, solid shapes with smooth edges, like a poster."> |
+| **Photocopy** | **Dither** | **Smooth** |
+| <img src="docs/pictures/photocopy.jpg" alt="The fruit in hard contrast, with toner dust in the lighter parts."> | <img src="docs/pictures/dither.jpg" alt="The fruit, printed in small squares."> | <img src="docs/pictures/smooth.jpg" alt="The fruit in pure, even ink without a pattern."> |
+
+Smooth has no pattern, so it has no slider. **Photo** leaves your photo as it is.
 
 ## Camera details
 

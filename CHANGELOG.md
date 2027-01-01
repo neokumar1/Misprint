@@ -1,5 +1,20 @@
 # Changes
 
+## 1.1.0
+
+Six new ways to print, and everything is faster.
+
+- **Lines** get thicker where the photo is dark, like on a banknote
+- **Hatch** draws with pen strokes that cross in the shadows
+- **Linocut** carves strokes that follow the shapes in your photo
+- **Screenprint** prints flat, solid layers, like a gig poster
+- **Photocopy** has hard contrast, toner dust and faint streaks that change in the loop
+- **Smooth** is pure ink without a pattern, for two-tone prints and sun prints
+- Click the style in the bar to see your own photo in every one of them, or use the new Style menu under Print
+- Nine new looks to start from, and a 28th ink: Prussian, the blue of sun prints
+- Picks inks about five times as fast and saves large pictures in half the time
+- Your looks and settings from earlier versions stay as they are
+
 ## 1.0.1
 
 Truer photos, calmer saving and two new keys.
