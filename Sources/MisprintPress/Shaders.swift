@@ -6,6 +6,8 @@ using namespace metal;
 
 /// Which texture this program is for. Each one gets its own, without the others in it.
 constant uint style [[function_constant(0)]];
+/// How many inks a photo is split into. Knowing it ahead of time makes that much faster.
+constant int inks [[function_constant(1)]];
 
 struct Plate {
     float4 ink;         // linear colour, hiding
@@ -40,29 +42,29 @@ static float3 toLinear(float3 c) { return select(pow((c + 0.055) / 1.055, 2.4), 
 
 /// Solves a symmetric system without pivoting, which is safe because the diagonal is damped.
 static float4 solve(float4x4 m, float4 b) {
-    for (int k = 0; k < 3; k++)
-        for (int r = k + 1; r < 4; r++) {
+    for (int k = 0; k < inks - 1; k++)
+        for (int r = k + 1; r < inks; r++) {
             float f = m[k][r] / m[k][k];
-            for (int c = k; c < 4; c++) m[c][r] -= f * m[c][k];
+            for (int c = k; c < inks; c++) m[c][r] -= f * m[c][k];
             b[r] -= f * b[k];
         }
-    for (int r = 3; r >= 0; r--) {
-        for (int c = r + 1; c < 4; c++) b[r] -= m[c][r] * b[c];
+    for (int r = inks - 1; r >= 0; r--) {
+        for (int c = r + 1; c < inks; c++) b[r] -= m[c][r] * b[c];
         b[r] /= m[r][r];
     }
     return b;
 }
 
-static float4 leastSquares(thread const float3 *steps, float3 target, int count) {
+static float4 leastSquares(thread const float3 *steps, float3 target) {
     float4x4 m(1.0);
     float4 goal(0);
     float sum = 0;
-    for (int r = 0; r < count; r++) {
+    for (int r = 0; r < inks; r++) {
         goal[r] = dot(weight * steps[r], target);
-        for (int c = 0; c < count; c++) m[c][r] = dot(weight * steps[r], steps[c]);
+        for (int c = 0; c < inks; c++) m[c][r] = dot(weight * steps[r], steps[c]);
         sum += m[r][r];
     }
-    for (int i = 0; i < count; i++) m[i][i] += max(sum * 1e-3, 1e-6);
+    for (int i = 0; i < inks; i++) m[i][i] += max(sum * 1e-3, 1e-6);
     return solve(m, goal);
 }
 
@@ -80,31 +82,30 @@ kernel void split(texture2d<float, access::read> photo [[texture(0)]], texture2d
     float3 paper = job.paper.rgb;
     // Where the photo is see-through, the paper shows.
     float3 target = stored.a > 0 ? mix(paper, toLinear(min(stored.rgb / stored.a, 1.0)), stored.a) : paper;
-    int count = int(job.count);
 
     float3 colors[4], steps[4], layers[4], passed[4];
     float hiding[4];
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < inks; i++) {
         colors[i] = min(job.plates[i].ink.rgb, 1 - 0.0035);
         hiding[i] = job.plates[i].ink.a;
         steps[i] = mix(paper * colors[i], colors[i], hiding[i]) - paper;
     }
-    float4 amounts = saturate(leastSquares(steps, target - paper, count));
+    float4 amounts = saturate(leastSquares(steps, target - paper));
     for (int pass = 0; pass < 4; pass++) {
         float3 result = paper;
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < inks; i++) {
             layers[i] = mix(result * colors[i], colors[i], hiding[i]) - result;
             passed[i] = 1 - amounts[i] * (1 - (1 - hiding[i]) * colors[i]);
             result += amounts[i] * layers[i];
         }
         float3 scale = 1 / max(result, 0.004), above = scale;
-        for (int i = count - 1; i >= 0; i--) {
+        for (int i = inks - 1; i >= 0; i--) {
             steps[i] = layers[i] * above;
             above *= passed[i];
         }
-        amounts = saturate(amounts + clamp(leastSquares(steps, (target - result) * scale, count), -0.6, 0.6));
+        amounts = saturate(amounts + clamp(leastSquares(steps, (target - result) * scale), -0.6, 0.6));
     }
-    for (int i = count; i < 4; i++) amounts[i] = 0;
+    for (int i = inks; i < 4; i++) amounts[i] = 0;
     amountsOut.write(amounts, at);
 }
 

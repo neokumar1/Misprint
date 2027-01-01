@@ -74,6 +74,8 @@ final class Studio {
         settings.crop = Crop()
         settings.details = settings.details?.forNextPhoto
         do { self.press = try press ?? Press() } catch { problem = error.localizedDescription }
+        // So the first look at another style doesn't wait either.
+        if press == nil, let press = self.press { Task.detached(priority: .utility) { press.warmUp() } }
     }
 
     struct Notice: Equatable { var text: String, file: URL? }

@@ -1,3 +1,4 @@
+import Dispatch
 import simd
 
 // How a photo becomes inks. The method is Overprint's (https://github.com/chuwd19/overprint, see THIRD-PARTY.txt).
@@ -92,7 +93,15 @@ extension Separation {
             return error * (1 + 2.5 * dullness(inks, on: paper))
         }
         func best(_ sets: [[Ink]]) -> (inks: [Ink], cost: Float) {
-            func ranked(_ sets: [[Ink]], _ colors: [Light]) -> [([Ink], Float)] { sets.map { ($0, cost($0, colors)) }.sorted { $0.1 < $1.1 } }
+            func ranked(_ sets: [[Ink]], _ colors: [Light]) -> [([Ink], Float)] {
+                // Every set is on its own, so all cores can work on them.
+                let costs = [Float](unsafeUninitializedCapacity: sets.count) { buffer, count in
+                    nonisolated(unsafe) let places = buffer
+                    DispatchQueue.concurrentPerform(iterations: sets.count) { places.initializeElement(at: $0, to: cost(sets[$0], colors)) }
+                    count = sets.count
+                }
+                return zip(sets, costs).sorted { $0.1 < $1.1 }
+            }
             let good = ranked(sets, few).prefix(40).map(\.0), better = ranked(good, more).prefix(8).map(\.0)
             let winner = ranked(better, most)[0]
             return (winner.0, winner.1)

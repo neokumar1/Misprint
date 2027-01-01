@@ -22,11 +22,13 @@ public final class Press: Sendable {
 
     public let device: any MTLDevice
     let queue: any MTLCommandQueue
-    private let splitting: any MTLComputePipelineState, keeping: any MTLComputePipelineState
+    private let keeping: any MTLComputePipelineState
     private let leaning: any MTLComputePipelineState, settling: any MTLComputePipelineState, carving: any MTLComputePipelineState
     private let library: any MTLLibrary
     /// A program for each texture, so none of them is slowed down by the others. They're made when they're needed.
     private let programs = Mutex<[Texture: any MTLRenderPipelineState]>([:])
+    /// The same for each number of inks.
+    private let splitters = Mutex<[Int: any MTLComputePipelineState]>([:])
     // Safe to share: nothing writes to these, or to a photo's textures, once they're filled.
     nonisolated(unsafe) private let specks: any MTLTexture
     nonisolated(unsafe) private let levels: any MTLBuffer
@@ -35,12 +37,11 @@ public final class Press: Sendable {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw Problem.noGraphics }
         let library = try device.makeLibrary(source: shaders, options: nil)
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: Specks.size, height: Specks.size, mipmapped: false)
-        guard let split = library.makeFunction(name: "split"), let keep = library.makeFunction(name: "keep"),
+        guard let keep = library.makeFunction(name: "keep"),
               let lean = library.makeFunction(name: "lean"), let settle = library.makeFunction(name: "settle"), let carve = library.makeFunction(name: "carve"), let specks = device.makeTexture(descriptor: layout),
               let levels = device.makeBuffer(bytes: Specks.shared.levels, length: Specks.shared.levels.count * MemoryLayout<Float>.stride) else { throw Problem.noGraphics }
         specks.replace(region: MTLRegionMake2D(0, 0, Specks.size, Specks.size), mipmapLevel: 0, withBytes: Specks.shared.heights, bytesPerRow: Specks.size * MemoryLayout<Float>.stride)
         (self.device, self.queue, self.library, self.specks, self.levels) = (device, queue, library, specks, levels)
-        splitting = try device.makeComputePipelineState(function: split)
         keeping = try device.makeComputePipelineState(function: keep)
         leaning = try device.makeComputePipelineState(function: lean)
         settling = try device.makeComputePipelineState(function: settle)
@@ -60,8 +61,21 @@ public final class Press: Sendable {
         return program
     }
 
+    private func splitter(for inks: Int) throws -> any MTLComputePipelineState {
+        if let program = splitters.withLock({ $0[inks] }) { return program }
+        let constants = MTLFunctionConstantValues()
+        var number = Int32(inks)
+        constants.setConstantValue(&number, type: .int, index: 1)
+        let program = try device.makeComputePipelineState(function: library.makeFunction(name: "split", constantValues: constants))
+        splitters.withLock { $0[inks] = program }
+        return program
+    }
+
     /// Makes every program ahead of time, so nobody waits when they try another texture.
-    public func warmUp() { for texture in Texture.allCases { _ = try? program(for: texture) } }
+    public func warmUp() {
+        for texture in Texture.allCases { _ = try? program(for: texture) }
+        for inks in Look.inkCount { _ = try? splitter(for: inks) }
+    }
 
     // MARK: Splitting
 
@@ -102,9 +116,10 @@ public final class Press: Sendable {
         let isPlain = look.texture == .photo
         // The colours of a photo are averaged as light, and the amounts of ink as they are.
         let texture = try stencil(width: photo.texture.width, height: photo.texture.height, format: isPlain ? .rgba8Unorm_srgb : .rgba8Unorm)
-        guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else { throw Problem.noGraphics }
         var job = Job(look, on: Sheet(photo: photo.aspect), pixel: 1)
-        encoder.setComputePipelineState(isPlain ? keeping : splitting)
+        let program = isPlain ? keeping : try splitter(for: Int(job.count))
+        guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else { throw Problem.noGraphics }
+        encoder.setComputePipelineState(program)
         encoder.setTextures([photo.texture, texture], range: 0..<2)
         encoder.setBytes(&job, length: MemoryLayout<Job>.stride, index: 0)
         encoder.dispatchThreads(MTLSize(width: texture.width, height: texture.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))

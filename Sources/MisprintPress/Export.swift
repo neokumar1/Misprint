@@ -44,10 +44,12 @@ public enum Export {
         }
     }
 
-    public static func png(_ image: CGImage) throws -> Data {
+    /// A pattern is saved twice as fast without the filter that makes soft pictures smaller, and it takes up less space, too.
+    public static func png(_ image: CGImage, isSoft: Bool = false) throws -> Data {
         let data = NSMutableData()
         guard let file = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw Problem.failed }
-        CGImageDestinationAddImage(file, image, nil)
+        let filter = isSoft ? IMAGEIO_PNG_FILTER_SUB : IMAGEIO_PNG_FILTER_NONE
+        CGImageDestinationAddImage(file, image, [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGCompressionFilter: filter]] as CFDictionary)
         guard CGImageDestinationFinalize(file) else { throw Problem.failed }
         return data as Data
     }
@@ -130,7 +132,7 @@ public enum Export {
         let url = folder.appending(path: name).appendingPathExtension(for: kind.type)
         do {
             switch kind {
-            case .picture: try png(press.picture(stencils, look, on: sheet, caption: caption, long: long)).write(to: url)
+            case .picture: try png(press.picture(stencils, look, on: sheet, caption: caption, long: long), isSoft: look.texture == .photo || look.texture == .smooth).write(to: url)
             case .gif: try gif((0..<Loop.frameCount).map { try press.picture(stencils, look, on: sheet, caption: caption, long: long, frame: Loop.frame($0)) }).write(to: url)
             case .video: try await video(press, stencils, look, on: sheet, caption: caption, long: long, to: url)
             }
