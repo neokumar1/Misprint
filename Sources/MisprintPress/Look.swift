@@ -193,13 +193,22 @@ public struct NamedLook: Codable, Hashable, Sendable, Identifiable {
 
     public static let included = [
         NamedLook("Zine", Look([Plate("Blue"), Plate("Hot Pink", x: 0.009, y: 0.006)], coarseness: 0.42)),
+        NamedLook("Gig Poster", Look([Plate("Navy"), Plate("Scarlet", x: 0.003, y: 0.002), Plate("Sunflower", x: -0.003)], texture: .screenprint, coarseness: 0.35)),
+        NamedLook("Sun Print", Look([Plate("Prussian")], paper: "White", texture: .smooth)),
+        NamedLook("Woodcut", Look([Plate("Black"), Plate("White", x: 0.003, y: 0.002)], paper: "Kraft", texture: .linocut, coarseness: 0.4)),
         NamedLook("Sunday", Look([Plate("Blue"), Plate("Hot Pink", x: 0.004, y: 0.002), Plate("Yellow", x: -0.004, y: 0.003)], paper: "Newsprint", texture: .dots, coarseness: 0.45)),
         NamedLook("Headline", Look([Plate("Black")], paper: "Newsprint", texture: .dots, coarseness: 0.35)),
         NamedLook("Parcel", Look([Plate("Black"), Plate("White", x: 0.004, y: 0.003)], paper: "Kraft", coarseness: 0.4)),
+        NamedLook("Flyer", Look([Plate("Black")], paper: "Lemon", texture: .photocopy, coarseness: 0.4)),
+        NamedLook("Banknote", Look([Plate("Teal"), Plate("Brown", x: 0.002, y: 0.002)], texture: .lines, coarseness: 0.25)),
+        NamedLook("Sketchbook", Look([Plate("Indigo")], texture: .hatch, coarseness: 0.35)),
         NamedLook("1984", Look([Plate("Black")], paper: "White", texture: .dither, coarseness: 0.45)),
         NamedLook("Night Bus", Look([Plate("Navy"), Plate("Coral", x: 0.012, y: 0.004)], paper: "Blush", coarseness: 0.5)),
+        NamedLook("Folk Tale", Look([Plate("Navy"), Plate("Scarlet", x: -0.003, y: 0.002), Plate("Sunflower", x: 0.003)], texture: .linocut, coarseness: 0.55)),
         NamedLook("Arcade", Look([Plate("Purple"), Plate("Hot Pink", x: 0.006), Plate("Aqua", x: -0.006)], paper: "White", texture: .dither, coarseness: 0.6)),
         NamedLook("Orchard", Look([Plate("Green"), Plate("Scarlet", x: 0.006, y: 0.005), Plate("Sunflower", x: -0.004)], paper: "Natural", texture: .grain, coarseness: 0.3)),
+        NamedLook("Matinee", Look([Plate("Teal"), Plate("Orange", x: 0.003, y: 0.003)], texture: .smooth)),
+        NamedLook("Basement Show", Look([Plate("Cobalt"), Plate("Hot Pink", x: 0.008, y: -0.004)], paper: "White", texture: .photocopy, coarseness: 0.5)),
         NamedLook("Violet Hour", Look([Plate("Purple"), Plate("Orange", x: -0.008, y: 0.006)], paper: "Lemon", texture: .dots, coarseness: 0.3)),
     ]
 }

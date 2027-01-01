@@ -300,9 +300,10 @@ static bool isOutside(constant Job &job, float2 p) {
     return job.hasBorder != 0 && (any(share < 0) || any(share > 1));
 }
 
-/// Ink between two lines: 1 in the middle of a line that covers this share of the way to the next one.
-static float line(float at, float share, float soft) {
-    return share < 0.004 ? 0 : share > 0.996 ? 1 : 1 - smoothstep(share / 2 - soft, share / 2 + soft, abs(fract(at) - 0.5));
+/// How much of a pixel is covered by lines that take up this share of the paper. It's exact, so thin lines stay thin in small pictures.
+static float line(float at, float share, float pixel) {
+    float2 ends = at + float2(-0.5, 0.5) * pixel, inked = floor(ends) * share + clamp(fract(ends) - 0.5 + share / 2, 0.0, share);
+    return share < 0.004 ? 0 : saturate((inked.y - inked.x) / pixel);
 }
 
 static float lines(thread const Print &print, int i, float2 p) {
@@ -311,7 +312,7 @@ static float lines(thread const Print &print, int i, float2 p) {
     float d = amount(print, i, p, max(job.dotSize * 0.35, job.pixel), 0);
     // Light pulls the lines one way and dark the other, which makes them run over shapes.
     float at = (q.y + 0.035 * broad(print, i, p, 0.05)) / job.dotSize;
-    return mix(line(at, d, 0.75 * job.pixel / job.dotSize), d, smoothstep(0.35, 0.8, job.pixel / job.dotSize));
+    return line(at, d, job.pixel / job.dotSize);
 }
 
 static float hatch(thread const Print &print, int i, float2 p) {
@@ -331,16 +332,18 @@ static float hatch(thread const Print &print, int i, float2 p) {
         float row = floor(q.y), along = q.x / 15 + hash(float2(row, 1) + own) * 7, stroke = floor(along), end = abs(fract(along) - 0.5) * 2;
         float firm = hash(float2(row, stroke) + own);
         float wide = share * (1 + ((firm - 0.4) * 0.5 - smoothstep(0.72, 1.0, end) * 0.9) * (1 - share));
-        float ink = line(q.y + (firm - 0.5) * 0.3, min(wide, 1.0), 0.75 * job.pixel / job.dotSize);
+        float ink = line(q.y + (firm - 0.5) * 0.3, min(wide, 1.0), job.pixel / job.dotSize);
         covered = covered + ink - covered * ink;
     }
-    return mix(covered, d, smoothstep(0.35, 0.8, job.pixel / job.dotSize));
+    return covered;
 }
 
 static float linocut(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
     if (isOutside(job, p)) return 0;
     float d = exaggerated(print, i, p, amount(print, i, p, max(job.dotSize * 0.3, job.pixel), 0.1), 0.06, 0.8, 0.5);
+    // Where nearly everything is cut away, a few ridges stay. Bare paper stays bare.
+    if (d < 0.03) d = broad(print, i, p, 0.03) > 0.004 ? 0.06 * smoothstep(0.5, 0.7, patches(p * 9 + float(i) * 3.3)) : 0;
     float2 both = rounded(print.strokes, p, 0).rg;
     float height = i % 2 == 0 ? both.r : both.g;
     if (i > 1) height = 1 - height;
@@ -358,9 +361,8 @@ static float screenprint(thread const Print &print, int i, float2 p) {
 static float photocopy(thread const Print &print, int i, float2 p) {
     constant Job &job = print.job;
     if (isOutside(job, p)) return 0;
-    float sharp = amount(print, i, p, max(job.dotSize, job.pixel), 0), around = broad(print, i, p, 0.03);
     // A copier sees edges better than areas: they get darker, and the middle of a solid washes out.
-    float d = 0.5 + (sharp - job.plates[i].cut) * 2.4 + (sharp - around) * 1.6;
+    float d = 0.5 + 2.2 * (exaggerated(print, i, p, amount(print, i, p, max(job.dotSize, job.pixel), 0), 0.04, 1.6, 1) - 0.5), around = broad(print, i, p, 0.03);
     d = saturate(d) * (1 - 0.3 * smoothstep(0.55, 1.0, around) * patches(p * 6 + float(i) * 5.1 + job.seed * 3));
     float column = p.x * 14 + job.seed * 0.37, own = hash(float2(floor(column), float(i) + job.seed));
     float streak = own > 0.4 ? 0 : 1 - smoothstep(0.0, 0.0011, abs(fract(column) - 0.1 - 2 * own) / 14);

@@ -19,7 +19,7 @@ final class Tour {
         var text: String {
             switch self {
             case .ink: "Drag across the print. The pink ink comes with you, and the picture falls apart into its colours."
-            case .look: "In the bar below, click an ink, the paper or a texture. Everything can be undone with ⌘Z."
+            case .look: "In the bar below, click an ink, the paper or the style. Everything can be undone with ⌘Z."
             case .details: "Click the Details button at the top and choose a layout. With your own photos, it fills itself in."
             case .save: "Copy it, save it as a picture or a loop, or drag the hand at the top into another app."
             }

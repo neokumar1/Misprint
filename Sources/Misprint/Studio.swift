@@ -213,13 +213,19 @@ final class Studio {
 
     // MARK: Texture and details
 
+    /// The current look in another style.
+    func look(in texture: Texture) -> Look {
+        var look = look
+        look.texture = texture
+        // See-through inks can't be seen on a dark paper.
+        if texture != .photo, Paper.named(look.paper).isDark { look.paper = "White" }
+        return look
+    }
+
     func setTexture(_ texture: Texture) {
         guard texture != look.texture else { return }
-        change { settings in
-            settings.look.texture = texture
-            // See-through inks can't be seen on a dark paper.
-            if texture != .photo, Paper.named(settings.look.paper).isDark { settings.look.paper = "White" }
-        }
+        let look = look(in: texture)
+        change { $0.look = look }
         if !isPlain, picked == nil { picked = look.plates.count - 1 }
     }
 

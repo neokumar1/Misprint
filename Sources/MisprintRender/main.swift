@@ -138,7 +138,8 @@ case "time" where arguments.count == 2:
     let small = try time("Make a small copy") { try photo.small(480) }
     let loaded = try time("Give it to the GPU") { _ = try press.load(small); return try press.load(photo) }
     for count in 2...4 { _ = time("Pick \(count) inks") { photo.inks(count: count, on: .named("Natural")) } }
-    for look in [NamedLook.included[0], .included[1], .included[6]] {
+    for texture in Texture.allCases {
+        let look = NamedLook(texture.title, Look([Plate("Blue"), Plate("Hot Pink"), Plate("Yellow")], texture: texture, coarseness: 0.4))
         let stencils = try time("Split for \(look.name)") { try press.split(loaded, for: look.look) }, sheet = Sheet(photo: photo.aspect), long = Int(min(3200, 2000 * max(sheet.paper.width / sheet.paper.height, 1))) // What fits a 16-inch MacBook Pro.
         let times = try (0..<60).map { _ in try press.printingTime(stencils, look.look, on: sheet, long: long) }.sorted()
         var details = Details(style: .card)

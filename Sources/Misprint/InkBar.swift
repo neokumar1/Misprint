@@ -1,7 +1,7 @@
 import MisprintPress
 import SwiftUI
 
-/// The inks, the paper and the texture, on glass below the print.
+/// The inks, the paper and the style, on glass below the print.
 struct InkBar: View {
     @Bindable var studio: Studio
     /// For measuring in a test.
@@ -23,12 +23,7 @@ struct InkBar: View {
             }
             PaperButton(studio: studio, showsName: !isTight)
             Divider().frame(height: 32)
-            let texture = Picker("Texture", selection: Binding { studio.look.texture } set: { studio.setTexture($0) }) {
-                ForEach(Texture.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
-            if isTight { texture.pickerStyle(.menu) } else { texture.pickerStyle(.segmented) }
+            StyleButton(studio: studio)
             if !studio.isPlain { moving(isTight: isTight) }
         }
         // The inks are the only colours here.
@@ -41,8 +36,10 @@ struct InkBar: View {
     /// What only a print has: a pattern, and frames that differ.
     private func moving(isTight: Bool) -> some View {
         HStack(spacing: isTight ? 10 : 14) {
-            CoarsenessSlider(studio: studio).frame(width: isTight ? 90 : 130)
-            Divider().frame(height: 32)
+            if studio.look.texture != .smooth {
+                CoarsenessSlider(studio: studio).frame(width: isTight ? 90 : 130)
+                Divider().frame(height: 32)
+            }
             Button(studio.isPlaying ? "Stop" : "Play", systemImage: studio.isPlaying ? "pause.fill" : "play.fill") { studio.togglePlaying() }
                 .labelStyle(.iconOnly)
                 .contentTransition(.symbolEffect(.replace))
@@ -204,6 +201,35 @@ private struct PaperButton: View {
                 Toggle("Paper border", isOn: Binding { studio.look.hasBorder } set: { hasBorder in studio.change { $0.look.hasBorder = hasBorder } }).tint(.gray)
             }
             .padding(16)
+        }
+    }
+}
+
+/// How the ink gets onto the paper. Every style is shown with the photo that's open. The popover stays open, so several can be tried.
+private struct StyleButton: View {
+    let studio: Studio
+    @State private var isChoosing = false
+
+    var body: some View {
+        let current = studio.look.texture
+        Button { isChoosing = true } label: {
+            HStack(spacing: 6) {
+                Text(current.title).font(.callout.weight(.medium)).fixedSize()
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
+            }
+            .frame(height: 40)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Choose the style")
+        .accessibilityLabel("Style: \(current.title)")
+        .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(104), spacing: 12), count: 5), spacing: 16) {
+                ForEach(Texture.allCases, id: \.self) { texture in
+                    PreviewButton(studio: studio, name: texture.title, look: studio.look(in: texture), isCurrent: texture == current, side: 104, zoom: 2) { studio.setTexture(texture) }
+                }
+            }
+            .padding(18)
         }
     }
 }

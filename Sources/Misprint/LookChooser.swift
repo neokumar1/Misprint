@@ -11,11 +11,11 @@ struct LookChooser: View {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 14, alignment: .top), count: 3), alignment: .leading, spacing: 18) {
                     ForEach(studio.savedLooks) { look in
-                        LookButton(studio: studio, look: look)
+                        button(look)
                             .contextMenu { Button("Delete “\(look.name)”", role: .destructive) { studio.deleteLook(look) } }
                             .accessibilityAction(named: "Delete") { studio.deleteLook(look) }
                     }
-                    ForEach(NamedLook.included) { LookButton(studio: studio, look: $0) }
+                    ForEach(NamedLook.included) { button($0) }
                 }
                 .padding(18)
             }
@@ -30,32 +30,39 @@ struct LookChooser: View {
         .frame(width: 460)
     }
 
+    private func button(_ named: NamedLook) -> some View {
+        PreviewButton(studio: studio, name: named.name, look: named.look, isCurrent: studio.look == named.look) { studio.use(named.look) }
+    }
+
     private func save() {
         studio.saveLook(named: name)
         name = ""
     }
 }
 
-private struct LookButton: View {
-    let studio: Studio, look: NamedLook
+/// A look to choose, printed with the photo that's open.
+struct PreviewButton: View {
+    let studio: Studio, name: String, look: Look, isCurrent: Bool
+    /// Larger than 1 shows the middle of the print, close enough to see its pattern.
+    var side = 132.0, zoom = 1.0
+    let action: () -> Void
     @State private var picture: CGImage?
 
     var body: some View {
-        let isCurrent = studio.look == look.look
-        Button { studio.use(look.look) } label: {
+        Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
-                    Color(Paper.named(look.look.paper))
-                    if let picture { Image(picture, scale: 1, label: Text(look.name)).resizable().aspectRatio(contentMode: .fill) }
+                    Color(Paper.named(look.paper))
+                    if let picture { Image(picture, scale: 1, label: Text(name)).resizable().aspectRatio(contentMode: .fill).frame(width: side * zoom, height: side * zoom) }
                 }
-                .frame(width: 132, height: 132)
+                .frame(width: side, height: side)
                 .clipped()
                 .overlay { Rectangle().strokeBorder(.primary, lineWidth: isCurrent ? 3 : 0) }
-                Text(look.name).font(.poster(12)).lineLimit(1)
+                Text(name).font(.poster(12)).lineLimit(1)
             }
         }
         .buttonStyle(BlockButtonStyle())
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
-        .task(id: look.look) { picture = await studio.preview(of: look.look) }
+        .task(id: look) { picture = await studio.preview(of: look) }
     }
 }

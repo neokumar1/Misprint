@@ -65,7 +65,7 @@ import UniformTypeIdentifiers
         #expect(simd_distance(averages(image, grid: 1)[0], expected) < 0.02) // The paper's clouds make up to 1.3%.
     }
 
-    @Test("Every texture covers as much paper as it should", arguments: [Texture.grain, .dots, .dither], [0.1, 0.3, 0.5, 0.75, 0.9])
+    @Test("Every texture covers as much paper as it should", arguments: [Texture.grain, .dots, .dither, .lines, .hatch, .smooth], [0.1, 0.3, 0.5, 0.75, 0.9])
     func coverage(_ texture: Texture, _ amount: Double) throws {
         let look = Look([Plate("Black")], paper: "White", texture: texture, hasBorder: false)
         let light = try averages(press.picture(flat([amount]), look, on: Sheet(photo: 1, hasBorder: false), long: 1600), grid: 1)[0]
@@ -73,7 +73,7 @@ import UniformTypeIdentifiers
         #expect(abs(Double((paper.y - light.y) / (paper.y - ink.y)) - amount) < 0.03)
     }
 
-    @Test("Dragging an ink leaves the others alone", arguments: [Texture.grain, .dots, .dither])
+    @Test("Dragging an ink leaves the others alone", arguments: Texture.allCases.filter { $0 != .photo })
     func dragging(_ texture: Texture) throws {
         let photo = try press.load(Photo(picture(200, 200) { x, y in SIMD4(Float(x) / 200, Float(y) / 200, 0.5, 1) }))
         var look = Look([Plate("Navy"), Plate("Coral")], texture: texture)
@@ -104,7 +104,7 @@ import UniformTypeIdentifiers
         #expect(different < 3600)
     }
 
-    @Test("A print looks the same at every size", arguments: [Texture.grain, .dots, .dither])
+    @Test("A print looks the same at every size", arguments: Texture.allCases.filter { $0 != .photo })
     func sizes(_ texture: Texture) throws {
         let photo = try press.load(Photo(picture(300, 200) { x, y in SIMD4(Float(x) / 300, 0.4, Float(y) / 200, 1) }))
         let look = Look([Plate("Blue", x: 0.01), Plate("Hot Pink"), Plate("Yellow")], texture: texture), stencils = try press.split(photo, for: look), sheet = Sheet(photo: 1.5)
@@ -130,6 +130,81 @@ import UniformTypeIdentifiers
     }
 }
 
+@Suite struct Styles {
+    /// A dark disc that gets lighter towards its edge, on white.
+    private func disc(_ texture: Texture, coarseness: Double = 0.4) throws -> (width: Int, height: Int, pixels: [SIMD3<Float>]) {
+        let photo = try press.load(Photo(picture(400, 400) { x, y in
+            let far = Float(hypot(Double(x) - 199.5, Double(y) - 199.5)) / 150
+            return SIMD4(SIMD3(repeating: far > 1 ? 1 : 0.2 + 0.5 * far * far), 1)
+        }))
+        let look = Look([Plate("Black")], paper: "White", texture: texture, coarseness: coarseness, hasBorder: false)
+        return try rgb(press.picture(press.split(photo, for: look), look, on: Sheet(photo: 1, hasBorder: false), long: 800))
+    }
+
+    @Test func carvingFollowsTheShapes() throws {
+        let print = try disc(.linocut)
+        // Walking along a circle crosses fewer strokes than walking outwards.
+        func changes(_ points: [(Double, Double)]) -> Int {
+            let isInked = points.map { print.pixels[Int(400 + $0.1) * 800 + Int(400 + $0.0)].y < 0.5 }
+            return zip(isInked, isInked.dropFirst()).count { $0 != $1 }
+        }
+        var along = 0, across = 0
+        for turn in 0..<24 {
+            let angle = Double(turn) / 24 * 2 * .pi
+            // Both walks are 120 pixels long.
+            along += changes((0..<120).map { let a = angle + Double($0) / 230; return (cos(a) * 230, sin(a) * 230) })
+            across += changes((0..<120).map { let r = 160 + Double($0); return (cos(angle) * r, sin(angle) * r) })
+        }
+        #expect(Double(across) > Double(along) * 1.4)
+    }
+
+    @Test func flatLayersAreFlat() throws {
+        // Full ink or bare paper, and next to nothing between them but the edges.
+        let between = try disc(.screenprint).pixels.count { $0.y > 0.3 && $0.y < 0.85 }
+        #expect(between < 800 * 800 / 100)
+    }
+
+    @Test("A flat layer covers as much as the ink would", arguments: [0.25, 0.5, 0.75])
+    func cuts(_ share: Double) throws {
+        let steps = try press.load(Photo(picture(256, 256) { x, _ in SIMD4(SIMD3(repeating: Double(x) / 256 < share ? 0.1 : 0.95), 1) }))
+        let look = Look([Plate("Black")], paper: "White", texture: .screenprint, hasBorder: false), stencils = try press.split(steps, for: look)
+        #expect(stencils.cuts[0] >= 0.1 && stencils.cuts[0] <= 0.9)
+        let print = try rgb(press.picture(stencils, look, on: Sheet(photo: 1, hasBorder: false), long: 400))
+        #expect(abs(Double(print.pixels.count { $0.y < 0.5 }) / 160_000 - share) < 0.03)
+    }
+
+    @Test("Shapes can be recognized", arguments: Texture.allCases.filter { $0 != .photo }, [0.0, 1])
+    func recognizable(_ texture: Texture, _ coarseness: Double) throws {
+        let print = try disc(texture, coarseness: coarseness)
+        func light(_ x: Range<Int>, _ y: Range<Int>) -> Float { y.reduce(0) { sum, row in x.reduce(sum) { $0 + print.pixels[row * 800 + $1].y } } / Float(x.count * y.count) }
+        #expect(light(340..<460, 340..<460) + 0.25 < light(0..<80, 0..<80))
+    }
+
+    @Test func strokesAreCutAgainOnlyWhenTheyChange() throws {
+        var look = Look([Plate("Black")], texture: .linocut, coarseness: 0.4)
+        let stencils = try flat([0.5]), sheet = Sheet(photo: 1)
+        var all: [Press.Block.Map] = [] // Kept, or a new one could get the address of an old one.
+        func strokes(_ sheet: Sheet) throws -> ObjectIdentifier {
+            _ = try press.picture(stencils, look, on: sheet, long: 100)
+            all.append(try #require(stencils.block.maps.withLock { $0.strokes }))
+            return ObjectIdentifier(all.last!.texture)
+        }
+        let first = try strokes(sheet)
+        look.plates[0].x = 0.1
+        #expect(try strokes(sheet) == first)
+        #expect(try strokes(Sheet(photo: 1, crop: Crop(zoom: 2))) != first)
+        look.coarseness = 0.9
+        #expect(try strokes(sheet) != first)
+    }
+
+    @Test func everyStyleHasItsOwnProgram() { #expect(Set(Texture.allCases.map(\.program)).count == Texture.allCases.count) }
+
+    /// Looks are saved by name, so these must never change.
+    @Test func savedNamesStay() {
+        for name in ["grain", "dots", "dither", "photo", "lines", "hatch", "linocut", "screenprint", "photocopy", "smooth"] { #expect(Texture(rawValue: name) != nil) }
+    }
+}
+
 @Suite struct Loops {
     @Test func closesWithoutAJump() {
         #expect(Loop.frame(Loop.frameCount) == Loop.frame(0) && Loop.frame(-1) == Loop.frame(Loop.frameCount - 1))
@@ -139,8 +214,9 @@ import UniformTypeIdentifiers
         }
     }
 
-    @Test func everyFrameIsDifferent() throws {
-        let look = Look([Plate("Blue"), Plate("Hot Pink")], texture: .dither), stencils = try flat([0.4, 0.5])
+    @Test("Every frame is different", arguments: Texture.allCases.filter { $0 != .photo })
+    func everyFrameIsDifferent(_ texture: Texture) throws {
+        let look = Look([Plate("Blue"), Plate("Hot Pink")], texture: texture), stencils = try press.split(press.load(Photo(picture(100, 100) { x, y in SIMD4(Float(x) / 100, Float((x / 10 + y / 10) % 2), 0.5, 1) })), for: look)
         let frames = try (0..<Loop.frameCount).map { try rgb(press.picture(stencils, look, on: Sheet(photo: 1), long: 200, frame: Loop.frame($0))).pixels }
         for a in frames.indices { for b in frames.indices.dropFirst(a + 1) { #expect(frames[a] != frames[b]) } }
     }

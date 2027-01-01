@@ -126,6 +126,10 @@ struct StudioCommands: Commands {
         CommandMenu("Print") {
             Button(studio.isPlaying ? "Stop" : "Play") { studio.togglePlaying() }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(!hasPrint || studio.isPlain)
             FormatPicker(studio: studio)
+            Picker("Style", selection: Binding { studio.look.texture } set: { studio.setTexture($0) }) {
+                ForEach(Texture.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .disabled(!hasPrint)
             Divider()
             Picker("Move with the Pointer", selection: $studio.picked) {
                 ForEach(studio.isPlain ? [] : Array(studio.look.plates.enumerated()), id: \.offset) { index, plate in

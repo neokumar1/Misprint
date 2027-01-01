@@ -43,7 +43,7 @@ public struct Ink: Hashable, Sendable, Identifiable {
         Ink("Brown", 0x925F52), Ink("Burgundy", 0x914E72), Ink("Crimson", 0xE45D50), Ink("Scarlet", 0xF65058), Ink("Red", 0xFF665E),
         Ink("Coral", 0xFF7477, hiding: 0.12), Ink("Orange", 0xFF6C2F), Ink("Gold", 0xAC936E, hiding: 0.45), Ink("Sunflower", 0xFFB511), Ink("Yellow", 0xFFE800),
         Ink("Leaf", 0x67B346), Ink("Green", 0x00A95C), Ink("Mint", 0x82D8D5), Ink("Teal", 0x00838A), Ink("Aqua", 0x5EC8E5),
-        Ink("Sky", 0x62A8E5), Ink("Blue", 0x0078BF), Ink("Steel", 0x375E77), Ink("Cobalt", 0x3255A4), Ink("Navy", 0x3D5588), Ink("Indigo", 0x484D7A),
+        Ink("Sky", 0x62A8E5), Ink("Blue", 0x0078BF), Ink("Steel", 0x375E77), Ink("Cobalt", 0x3255A4), Ink("Prussian", 0x0F3F69), Ink("Navy", 0x3D5588), Ink("Indigo", 0x484D7A),
         Ink("Purple", 0x765BA7), Ink("Violet", 0x9D7AD2), Ink("Hot Pink", 0xFF48B0, hiding: 0.12),
     ]
 

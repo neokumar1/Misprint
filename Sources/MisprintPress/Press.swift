@@ -159,7 +159,7 @@ public final class Press: Sendable {
             // Stops where one more step would print more too much than is missing now.
             while cut > 0, counts[cut] <= 2 * left { left -= counts[cut]; cut -= 1 }
             // Otherwise a pale sky could turn solid, or a dark room blank.
-            cuts[ink] = min(max((Float(cut) + 0.5) / 255, 0.2), 0.8)
+            cuts[ink] = min(max((Float(cut) + 0.5) / 255, 0.1), 0.9)
         }
         return cuts
     }
