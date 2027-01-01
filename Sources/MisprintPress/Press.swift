@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Metal
+import Synchronization
 
 /// Prints on the GPU. It works in two steps: a photo is split into inks once, and after that every
 /// print only reads those inks. That's why an ink can be dragged without waiting.
@@ -21,7 +22,11 @@ public final class Press: Sendable {
 
     public let device: any MTLDevice
     let queue: any MTLCommandQueue
-    private let splitting: any MTLComputePipelineState, keeping: any MTLComputePipelineState, printing: any MTLRenderPipelineState
+    private let splitting: any MTLComputePipelineState, keeping: any MTLComputePipelineState
+    private let leaning: any MTLComputePipelineState, settling: any MTLComputePipelineState, carving: any MTLComputePipelineState
+    private let library: any MTLLibrary
+    /// A program for each texture, so none of them is slowed down by the others. They're made when they're needed.
+    private let programs = Mutex<[Texture: any MTLRenderPipelineState]>([:])
     // Safe to share: nothing writes to these, or to a photo's textures, once they're filled.
     nonisolated(unsafe) private let specks: any MTLTexture
     nonisolated(unsafe) private let levels: any MTLBuffer
@@ -29,19 +34,34 @@ public final class Press: Sendable {
     public init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw Problem.noGraphics }
         let library = try device.makeLibrary(source: shaders, options: nil)
-        let printer = MTLRenderPipelineDescriptor()
-        printer.vertexFunction = library.makeFunction(name: "sheet")
-        printer.fragmentFunction = library.makeFunction(name: "press")
-        printer.colorAttachments[0].pixelFormat = Self.format
         let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: Specks.size, height: Specks.size, mipmapped: false)
-        guard let split = library.makeFunction(name: "split"), let keep = library.makeFunction(name: "keep"), let specks = device.makeTexture(descriptor: layout),
+        guard let split = library.makeFunction(name: "split"), let keep = library.makeFunction(name: "keep"),
+              let lean = library.makeFunction(name: "lean"), let settle = library.makeFunction(name: "settle"), let carve = library.makeFunction(name: "carve"), let specks = device.makeTexture(descriptor: layout),
               let levels = device.makeBuffer(bytes: Specks.shared.levels, length: Specks.shared.levels.count * MemoryLayout<Float>.stride) else { throw Problem.noGraphics }
         specks.replace(region: MTLRegionMake2D(0, 0, Specks.size, Specks.size), mipmapLevel: 0, withBytes: Specks.shared.heights, bytesPerRow: Specks.size * MemoryLayout<Float>.stride)
-        (self.device, self.queue, self.specks, self.levels) = (device, queue, specks, levels)
+        (self.device, self.queue, self.library, self.specks, self.levels) = (device, queue, library, specks, levels)
         splitting = try device.makeComputePipelineState(function: split)
         keeping = try device.makeComputePipelineState(function: keep)
-        printing = try device.makeRenderPipelineState(descriptor: printer)
+        leaning = try device.makeComputePipelineState(function: lean)
+        settling = try device.makeComputePipelineState(function: settle)
+        carving = try device.makeComputePipelineState(function: carve)
     }
+
+    private func program(for texture: Texture) throws -> any MTLRenderPipelineState {
+        if let program = programs.withLock({ $0[texture] }) { return program }
+        let constants = MTLFunctionConstantValues(), printer = MTLRenderPipelineDescriptor()
+        var number = texture.program
+        constants.setConstantValue(&number, type: .uint, index: 0)
+        printer.vertexFunction = library.makeFunction(name: "sheet")
+        printer.fragmentFunction = try library.makeFunction(name: "press", constantValues: constants)
+        printer.colorAttachments[0].pixelFormat = Self.format
+        let program = try device.makeRenderPipelineState(descriptor: printer)
+        programs.withLock { $0[texture] = program }
+        return program
+    }
+
+    /// Makes every program ahead of time, so nobody waits when they try another texture.
+    public func warmUp() { for texture in Texture.allCases { _ = try? program(for: texture) } }
 
     // MARK: Splitting
 
@@ -54,7 +74,19 @@ public final class Press: Sendable {
     /// How much of each ink goes where: one channel for each.
     public struct Stencils: Sendable {
         nonisolated(unsafe) let texture: any MTLTexture
+        /// For each ink, the amount above which a flat layer has to print to cover as much paper as the ink would.
+        let cuts: SIMD4<Float>
+        let block = Block()
         public let aspect: Double
+    }
+
+    /// What's carved into the lino for a picture. It's only carved again when the strokes or the crop change.
+    final class Block: Sendable {
+        struct Map: Sendable { nonisolated(unsafe) let texture: any MTLTexture }
+        struct Cut: Equatable { var size: Float, art: SIMD4<Float>, photo: SIMD4<Float> }
+
+        /// Which way the shapes in the picture run, and the strokes that follow them.
+        let maps = Mutex<(flow: Map?, strokes: Map?, cut: Cut?)>((nil, nil, nil))
     }
 
     public func load(_ photo: Photo) throws -> Loaded {
@@ -78,7 +110,7 @@ public final class Press: Sendable {
         encoder.dispatchThreads(MTLSize(width: texture.width, height: texture.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
         encoder.endEncoding()
         try finish(texture, commands)
-        return Stencils(texture: texture, aspect: photo.aspect)
+        return Stencils(texture: texture, cuts: isPlain ? .zero : Self.cuts(of: texture), aspect: photo.aspect)
     }
 
     /// Stencils drawn by hand instead of split from a photo: one gray picture of the same size for each ink, where white means full ink.
@@ -92,7 +124,7 @@ public final class Press: Sendable {
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width * 4)
         guard let commands = queue.makeCommandBuffer() else { throw Problem.noGraphics }
         try finish(texture, commands)
-        return Stencils(texture: texture, aspect: Double(width) / Double(height))
+        return Stencils(texture: texture, cuts: Self.cuts(of: texture), aspect: Double(width) / Double(height))
     }
 
     private func stencil(width: Int, height: Int, format: MTLPixelFormat = .rgba8Unorm) throws -> any MTLTexture {
@@ -113,6 +145,66 @@ public final class Press: Sendable {
         if commands.error != nil { throw Problem.failed }
     }
 
+    private static func cuts(of texture: any MTLTexture) -> SIMD4<Float> {
+        // A hundred and twenty-eight pixels say enough about how much of a picture is dark.
+        var level = 0
+        while level + 1 < texture.mipmapLevelCount, max(texture.width, texture.height) >> level > 128 { level += 1 }
+        let width = max(texture.width >> level, 1), height = max(texture.height >> level, 1)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4), cuts = SIMD4<Float>.zero
+        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: level)
+        for ink in 0..<4 {
+            var counts = [Int](repeating: 0, count: 256), sum = 0
+            for pixel in 0..<width * height { let amount = Int(bytes[pixel * 4 + ink]); counts[amount] += 1; sum += amount }
+            var left = sum / 255, cut = 255
+            // Stops where one more step would print more too much than is missing now.
+            while cut > 0, counts[cut] <= 2 * left { left -= counts[cut]; cut -= 1 }
+            // Otherwise a pale sky could turn solid, or a dark room blank.
+            cuts[ink] = min(max((Float(cut) + 0.5) / 255, 0.2), 0.8)
+        }
+        return cuts
+    }
+
+    /// The strokes for a linocut. They're committed before anyone gets them, so every later print waits for them.
+    private func strokes(_ stencils: Stencils, _ job: Job) throws -> any MTLTexture {
+        let cut = Block.Cut(size: job.dotSize, art: SIMD4(lowHalf: job.artOrigin, highHalf: job.artSize), photo: SIMD4(lowHalf: job.photoOrigin, highHalf: job.photoSize))
+        return try stencils.block.maps.withLock { maps in
+            if let strokes = maps.strokes, maps.cut == cut { return strokes }
+            func map(_ format: MTLPixelFormat, _ width: Int, _ height: Int, mipmapped: Bool = false) throws -> any MTLTexture {
+                let layout = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: max(width, 1), height: max(height, 1), mipmapped: mipmapped)
+                (layout.usage, layout.storageMode) = ([.shaderRead, .shaderWrite], .private)
+                guard let map = device.makeTexture(descriptor: layout) else { throw Problem.outOfMemory }
+                return map
+            }
+            guard let commands = queue.makeCommandBuffer() else { throw Problem.noGraphics }
+            func run(_ program: any MTLComputePipelineState, _ textures: [any MTLTexture], into map: any MTLTexture) throws {
+                guard let encoder = commands.makeComputeCommandEncoder() else { throw Problem.noGraphics }
+                var job = job
+                encoder.setComputePipelineState(program)
+                encoder.setTextures([map] + textures, range: 0..<textures.count + 1)
+                encoder.setBytes(&job, length: MemoryLayout<Job>.stride, index: 0)
+                encoder.dispatchThreads(MTLSize(width: map.width, height: map.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+                encoder.endEncoding()
+            }
+            if maps.flow == nil {
+                let picture = stencils.texture, scale = min(256 / Double(max(picture.width, picture.height)), 1)
+                let (width, height) = (Int(Double(picture.width) * scale), Int(Double(picture.height) * scale))
+                let slopes = try map(.rgba16Float, width, height, mipmapped: true), flow = try map(.rg16Float, width, height)
+                try run(leaning, [picture], into: slopes)
+                if slopes.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
+                    encoder.generateMipmaps(for: slopes)
+                    encoder.endEncoding()
+                }
+                try run(settling, [slopes], into: flow)
+                maps.flow = Block.Map(texture: flow)
+            }
+            let strokes = try map(.rg16Unorm, 1536, 1536)
+            try run(carving, [maps.flow!.texture, specks], into: strokes)
+            commands.commit()
+            (maps.strokes, maps.cut) = (Block.Map(texture: strokes), cut)
+            return maps.strokes!
+        }.texture
+    }
+
     // MARK: Printing
 
     public func commands() -> (any MTLCommandBuffer)? { queue.makeCommandBuffer() }
@@ -120,13 +212,15 @@ public final class Press: Sendable {
     /// Adds a print to work the GPU is about to do. The target has the shape of the sheet.
     public func print(_ stencils: Stencils, _ look: Look, on sheet: Sheet, frame: Loop.Frame = .still, highlight: Highlight? = nil, label: Lettering? = nil,
                       into target: MTLRenderPassDescriptor, _ commands: any MTLCommandBuffer) {
-        guard let texture = target.colorAttachments[0].texture, let encoder = commands.makeRenderCommandEncoder(descriptor: target) else { return }
-        var job = Job(look, on: sheet, pixel: sheet.paper.width / Double(texture.width), frame: frame, highlight: highlight, label: label)
-        encoder.setRenderPipelineState(printing)
+        guard let texture = target.colorAttachments[0].texture, let program = try? program(for: look.texture) else { return }
+        var job = Job(look, on: sheet, pixel: sheet.paper.width / Double(texture.width), frame: frame, highlight: highlight, label: label, cuts: stencils.cuts)
+        // Textures that don't need something still get one in its place.
+        let strokes = look.texture == .linocut ? (try? self.strokes(stencils, job)) ?? specks : specks
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: target) else { return }
+        encoder.setRenderPipelineState(program)
         encoder.setFragmentBytes(&job, length: MemoryLayout<Job>.stride, index: 0)
         encoder.setFragmentBuffer(levels, offset: 0, index: 1)
-        // Without words something has to be there anyway.
-        encoder.setFragmentTextures([stencils.texture, specks, label?.texture ?? specks], range: 0..<3)
+        encoder.setFragmentTextures([stencils.texture, specks, label?.texture ?? specks, strokes], range: 0..<4)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }
@@ -138,6 +232,9 @@ public final class Press: Sendable {
         target.colorAttachments[0].texture = texture
         target.colorAttachments[0].loadAction = .dontCare
         target.colorAttachments[0].storeAction = .store
+        // A file must not end up empty because one of these couldn't be made.
+        _ = try program(for: look.texture)
+        if look.texture == .linocut { _ = try strokes(stencils, Job(look, on: sheet, pixel: 1)) }
         guard let commands = queue.makeCommandBuffer() else { throw Problem.noGraphics }
         print(stencils, look, on: sheet, frame: frame, label: label, into: target, commands)
         commands.commit()

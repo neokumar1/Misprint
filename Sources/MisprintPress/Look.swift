@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Texture: String, Codable, CaseIterable, Sendable {
-    case grain, dots, dither
+    case grain, dots, lines, hatch, linocut, screenprint, photocopy, dither, smooth
     /// The photo as it is, without any inks.
     case photo
 
@@ -9,17 +9,47 @@ public enum Texture: String, Codable, CaseIterable, Sendable {
         switch self {
         case .grain: "Grain"
         case .dots: "Dots"
+        case .lines: "Lines"
+        case .hatch: "Hatch"
+        case .linocut: "Linocut"
+        case .screenprint: "Screenprint"
+        case .photocopy: "Photocopy"
         case .dither: "Dither"
+        case .smooth: "Smooth"
         case .photo: "Photo"
         }
     }
 
-    /// How many specks, dots or squares fit along the long side of the paper, from the finest to the coarsest.
+    /// How many specks, dots, strokes or squares fit along the long side of the paper, from the finest to the coarsest.
     var count: ClosedRange<Double> {
         switch self {
-        case .grain, .photo: 220...1300
+        case .grain, .smooth, .photo: 220...1300
         case .dots: 36...300
+        case .lines: 48...400
+        case .hatch: 50...320
+        case .linocut: 32...240
+        case .screenprint: 24...400
+        case .photocopy: 200...1000
         case .dither: 90...720
+        }
+    }
+
+    /// Whether the pattern is part of the plate. The others fall differently on every print.
+    var isFixed: Bool { [.dots, .lines, .linocut, .screenprint].contains(self) }
+
+    /// The number of its program in Shaders.swift.
+    var program: UInt32 {
+        switch self {
+        case .grain: 0
+        case .dots: 1
+        case .dither: 2
+        case .photo: 3
+        case .lines: 4
+        case .hatch: 5
+        case .linocut: 6
+        case .screenprint: 7
+        case .photocopy: 8
+        case .smooth: 9
         }
     }
 }

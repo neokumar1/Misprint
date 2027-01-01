@@ -4,13 +4,17 @@ let shaders = """
 #include <metal_stdlib>
 using namespace metal;
 
+/// Which texture this program is for. Each one gets its own, without the others in it.
+constant uint style [[function_constant(0)]];
+
 struct Plate {
     float4 ink;         // linear colour, hiding
     float2 offset;
     float2 shift;       // moves the pattern without moving the picture
     float angle;
     float strength;
-    float2 unused;
+    float cut;          // above this amount, a flat layer prints
+    float unused;
 };
 
 struct Job {
@@ -20,7 +24,7 @@ struct Job {
     float dotSize;      // of one speck, dot or square; the long side of the paper is 1
     float pixel;        // size of one pixel in the same unit
     float seed;
-    uint count, pattern, hasBorder;
+    uint count, unused, hasBorder;
     uint words;         // 0 for none, 1 for a line, 2 for a card
     float4 place;       // of the words: left, top, width, height
     float4 first;       // colour, corners of the card
@@ -129,6 +133,9 @@ static float2 turned(float2 p, float angle) {
     return float2(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
+/// Clouds at two angles and sizes, so the squares they're made of can't be seen.
+static float patches(float2 p) { return clouds(turned(p, 0.5)) * 0.55 + clouds(turned(p * 2.1, 1.7) + 9) * 0.45; }
+
 /// The order in which the squares of an 8 by 8 block turn dark.
 static float order(int2 cell) {
     int2 c = cell & 7;
@@ -140,15 +147,80 @@ static float order(int2 cell) {
     return (float(value) + 0.5) / 64;
 }
 
+constexpr sampler smoothly(filter::linear, mip_filter::linear, address::mirrored_repeat);
+constexpr sampler tiled(filter::linear, address::repeat);
+
+/// One of the smaller versions of a picture without any corners in it (a cubic B-spline in four looks).
+static float4 rounded(texture2d<float> picture, float2 at, uint smaller) {
+    smaller = min(smaller, picture.get_num_mip_levels() - 1);
+    float2 size = float2(picture.get_width(smaller), picture.get_height(smaller)), q = at * size - 0.5, cell = floor(q), f = q - cell;
+    float2 a = (1 - f) * (1 - f) * (1 - f) / 6, b = (4 - 6 * f * f + 3 * f * f * f) / 6, d = f * f * f / 6, c = 1 - a - b - d;
+    float2 low = (cell - 0.5 + b / (a + b)) / size, high = (cell + 1.5 + d / (c + d)) / size, share = c + d;
+    float l = float(smaller);
+    return mix(mix(picture.sample(smoothly, low, level(l)), picture.sample(smoothly, float2(high.x, low.y), level(l)), share.x),
+               mix(picture.sample(smoothly, float2(low.x, high.y), level(l)), picture.sample(smoothly, high, level(l)), share.x), share.y);
+}
+
+// MARK: Carving
+
+/// How steep the picture is and which way. The angle counts twice, so both directions of an edge are the same and can be averaged.
+kernel void lean(texture2d<float, access::write> slopes [[texture(0)]], texture2d<float> amounts [[texture(1)]], uint2 at [[thread_position_in_grid]]) {
+    float2 size = float2(slopes.get_width(), slopes.get_height()), p = (float2(at) + 0.5) / size, s = 1 / size;
+    float l = max(log2(float(amounts.get_width()) / size.x), 0.0);
+    float4 v[9];
+    for (int k = 0; k < 9; k++) v[k] = amounts.sample(smoothly, p + s * float2(k % 3 - 1, k / 3 - 1), level(l));
+    float4 x = (3 * (v[2] + v[8] - v[0] - v[6]) + 10 * (v[5] - v[3])) / 32, y = (3 * (v[6] + v[8] - v[0] - v[2]) + 10 * (v[7] - v[1])) / 32;
+    float xx = dot(x, x), yy = dot(y, y);
+    slopes.write(float4(xx - yy, 2 * dot(x, y), xx + yy, 1), at);
+}
+
+/// The way a tool goes at each place: along the nearest edges, and in calm sweeps where there are none.
+kernel void settle(texture2d<float, access::write> flow [[texture(0)]], texture2d<float> slopes [[texture(1)]], uint2 at [[thread_position_in_grid]]) {
+    float2 p = (float2(at) + 0.5) / float2(flow.get_width(), flow.get_height());
+    float3 sum = 0;
+    for (uint l = 1; l < 6; l++) sum += rounded(slopes, p, l).rgb;
+    float calm = -0.5 + 1.1 * (clouds(p * 2.3 + 4) - 0.5);
+    float2 way = 3e-4 * float2(cos(2 * calm), sin(2 * calm)) - sum.xy;
+    flow.write(float4(way / max(length(way), 1e-9), 0, 0), at);
+}
+
+/// Strokes that follow the flow: even specks, smeared along it. Red and green are two different blocks.
+kernel void carve(texture2d<float, access::write> strokes [[texture(0)]], texture2d<float> flow [[texture(1)]], texture2d<float> specks [[texture(2)]],
+                  constant Job &job [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
+    float2 start = (float2(at) + 0.5) / float2(strokes.get_width(), strokes.get_height());
+    float size = job.dotSize * 0.5;
+    float2 sum = 0;
+    float total = 0;
+    for (int side = -1; side < 2; side += 2) {
+        float2 p = start, last = 0;
+        for (int k = 0; k < 16; k++) {
+            float2 twice = flow.sample(smoothly, job.photoOrigin + (p - job.artOrigin) / job.artSize * job.photoSize, level(0)).rg;
+            float c = twice.x / max(length(twice), 1e-5);
+            float2 way = float2(sqrt(saturate((1 + c) / 2)), (twice.y < 0 ? -1 : 1) * sqrt(saturate((1 - c) / 2)));
+            if (k == 0) way *= side; else if (dot(way, last) < 0) way = -way;
+            last = way;
+            if (k > 0 || side > 0) {
+                float w = 0.5 + 0.5 * cos(float(k) / 16 * M_PI_F);
+                float2 q = p / size / 64;
+                sum += w * float2(specks.sample(tiled, q, level(0)).r, specks.sample(tiled, q.yx + 0.37, level(0)).r);
+                total += w;
+            }
+            p += way * size * 0.55;
+        }
+    }
+    // Averages crowd around the middle. This spreads them, so a height of 0.3 leaves about 30 percent covered.
+    strokes.write(float4(1 / (1 + exp((0.5 - sum / total) * 34.0)), 0, 0), at);
+}
+
+// MARK: Textures
+
 struct Print {
     texture2d<float> amounts;
     texture2d<float> specks;
+    texture2d<float> strokes;
     constant float *levels;     // the speck height that leaves a given share of the paper covered
     constant Job &job;
 };
-
-constexpr sampler smoothly(filter::linear, mip_filter::linear, address::mirrored_repeat);
-constexpr sampler tiled(filter::linear, address::repeat);
 
 /// How much of ink i belongs at p, averaged over an area of the given size.
 static float amount(thread const Print &print, int i, float2 p, float area, float unevenness) {
@@ -208,6 +280,98 @@ static float dither(thread const Print &print, int i, float2 p) {
     return mix(covered, amount(print, i, p, job.pixel, 0), smoothstep(0.7, 1.6, job.pixel / job.dotSize));
 }
 
+/// The same as amount, for large areas: soft, without corners, and without an end at the border.
+static float broad(thread const Print &print, int i, float2 p, float area) {
+    constant Job &job = print.job;
+    float2 at = job.photoOrigin + (p - job.artOrigin) / job.artSize * job.photoSize;
+    float l = log2(max(area * float(print.amounts.get_width()) * job.photoSize.x / job.artSize.x, 1.0));
+    return mix(rounded(print.amounts, at, uint(l))[i], rounded(print.amounts, at, uint(l) + 1)[i], fract(l));
+}
+
+/// What someone who cuts a picture by hand would see: the shapes stand out more, and a dark picture isn't only dark.
+static float exaggerated(thread const Print &print, int i, float2 p, float fine, float area, float strength, float exposure) {
+    float cut = print.job.plates[i].cut, d = saturate(fine + strength * (fine - broad(print, i, p, area)));
+    float power = mix(1.0, log(0.5) / log(max(cut, 1 - cut)), exposure);
+    return cut > 0.5 ? pow(d, power) : 1 - pow(1 - d, power);
+}
+
+static bool isOutside(constant Job &job, float2 p) {
+    float2 share = (p - job.artOrigin) / job.artSize;
+    return job.hasBorder != 0 && (any(share < 0) || any(share > 1));
+}
+
+/// Ink between two lines: 1 in the middle of a line that covers this share of the way to the next one.
+static float line(float at, float share, float soft) {
+    return share < 0.004 ? 0 : share > 0.996 ? 1 : 1 - smoothstep(share / 2 - soft, share / 2 + soft, abs(fract(at) - 0.5));
+}
+
+static float lines(thread const Print &print, int i, float2 p) {
+    constant Job &job = print.job;
+    float2 q = turned(p, job.plates[i].angle);
+    float d = amount(print, i, p, max(job.dotSize * 0.35, job.pixel), 0);
+    // Light pulls the lines one way and dark the other, which makes them run over shapes.
+    float at = (q.y + 0.035 * broad(print, i, p, 0.05)) / job.dotSize;
+    return mix(line(at, d, 0.75 * job.pixel / job.dotSize), d, smoothstep(0.35, 0.8, job.pixel / job.dotSize));
+}
+
+static float hatch(thread const Print &print, int i, float2 p) {
+    constant Job &job = print.job;
+    float d = amount(print, i, p, max(job.dotSize * 0.4, job.pixel), 0), open = 1, covered = 0;
+    if (d < 0.004) return 0;
+    // One layer of strokes after another until it's dark enough.
+    const float ways[4] = { 0, 1.35, 0.62, 2.1 };
+    for (int layer = 0; layer < 4; layer++) {
+        float share = min(1 - (1 - d) / open, layer < 3 ? 0.34 : 1.0);
+        if (share <= 0) break;
+        open *= 1 - share;
+        float2 q = turned(p, job.plates[i].angle + ways[layer]) / job.dotSize;
+        // No hand draws straight.
+        float2 own = float2(float(layer) * 31.7 + float(i) * 11.3, job.seed * 13);
+        q.y += (clouds(q * float2(0.06, 0.16) + own) - 0.5) * 1.3;
+        float row = floor(q.y), along = q.x / 15 + hash(float2(row, 1) + own) * 7, stroke = floor(along), end = abs(fract(along) - 0.5) * 2;
+        float firm = hash(float2(row, stroke) + own);
+        float wide = share * (1 + ((firm - 0.4) * 0.5 - smoothstep(0.72, 1.0, end) * 0.9) * (1 - share));
+        float ink = line(q.y + (firm - 0.5) * 0.3, min(wide, 1.0), 0.75 * job.pixel / job.dotSize);
+        covered = covered + ink - covered * ink;
+    }
+    return mix(covered, d, smoothstep(0.35, 0.8, job.pixel / job.dotSize));
+}
+
+static float linocut(thread const Print &print, int i, float2 p) {
+    constant Job &job = print.job;
+    if (isOutside(job, p)) return 0;
+    float d = exaggerated(print, i, p, amount(print, i, p, max(job.dotSize * 0.3, job.pixel), 0.1), 0.06, 0.8, 0.5);
+    float2 both = rounded(print.strokes, p, 0).rg;
+    float height = i % 2 == 0 ? both.r : both.g;
+    if (i > 1) height = 1 - height;
+    float soft = max(fwidth(height) * 0.7, 1e-4);
+    return smoothstep(-soft, soft, d - height);
+}
+
+static float screenprint(thread const Print &print, int i, float2 p) {
+    constant Job &job = print.job;
+    if (isOutside(job, p)) return 0;
+    float d = exaggerated(print, i, p, broad(print, i, p, max(job.dotSize, job.pixel)), 0.1, 1, 1), soft = max(fwidth(d) * 0.7, 1e-4);
+    return smoothstep(-soft, soft, d - 0.5);
+}
+
+static float photocopy(thread const Print &print, int i, float2 p) {
+    constant Job &job = print.job;
+    if (isOutside(job, p)) return 0;
+    float sharp = amount(print, i, p, max(job.dotSize, job.pixel), 0), around = broad(print, i, p, 0.03);
+    // A copier sees edges better than areas: they get darker, and the middle of a solid washes out.
+    float d = 0.5 + (sharp - job.plates[i].cut) * 2.4 + (sharp - around) * 1.6;
+    d = saturate(d) * (1 - 0.3 * smoothstep(0.55, 1.0, around) * patches(p * 6 + float(i) * 5.1 + job.seed * 3));
+    float column = p.x * 14 + job.seed * 0.37, own = hash(float2(floor(column), float(i) + job.seed));
+    float streak = own > 0.4 ? 0 : 1 - smoothstep(0.0, 0.0011, abs(fract(column) - 0.1 - 2 * own) / 14);
+    d -= 0.35 * streak * smoothstep(0.4, 0.8, clouds(float2(floor(column) * 3.7, p.y * 2 + job.seed)));
+    float2 q = p / job.dotSize + job.plates[i].shift;
+    // Toner clumps. It doesn't fall as evenly as grain.
+    float height = 0.5 + 1.1 * (patches(q * 0.5) - 0.5), dust = hash(floor(q / 1.7) + job.seed);
+    float soft = max(fwidth(height) * 0.6, 1e-4), covered = smoothstep(-soft, soft, d * 1.04 - 0.02 - height);
+    return max(covered, dust > 0.9965 ? 1.0 : 0.0);
+}
+
 /// The photo as it is. Alpha says where there is one.
 static float4 plain(thread const Print &print, float2 p, float area) {
     constant Job &job = print.job;
@@ -228,7 +392,7 @@ static float3 frosted(thread const Print &print, float2 p) {
         float angle = float(tap) * 2.39996;
         float2 q = p + reach * sqrt((float(tap) + 0.5) / 12) * float2(cos(angle), sin(angle));
         float3 color = job.paper.rgb;
-        if (job.pattern == 3) {
+        if (style == 3) {
             float4 photo = plain(print, q, reach);
             color = mix(color, photo.rgb, photo.a);
         } else {
@@ -245,20 +409,31 @@ static float3 frosted(thread const Print &print, float2 p) {
 }
 
 fragment float4 press(Corner in [[stage_in]], constant Job &job [[buffer(0)]], constant float *levels [[buffer(1)]],
-                      texture2d<float> amounts [[texture(0)]], texture2d<float> specks [[texture(1)]], texture2d<float> words [[texture(2)]]) {
-    Print print = { amounts, specks, levels, job };
+                      texture2d<float> amounts [[texture(0)]], texture2d<float> specks [[texture(1)]], texture2d<float> words [[texture(2)]], texture2d<float> strokes [[texture(3)]]) {
+    Print print = { amounts, specks, strokes, levels, job };
     float2 p = in.position.xy * job.pixel;
     // Fibres are finer than a pixel in a small picture, and there they'd only be noise.
     float fibres = (clouds(p * 1100) - 0.5) * job.paper.a * saturate(1.6 - job.pixel * 1100);
     float3 color = job.paper.rgb * (1 + fibres + (clouds(p * 21) - 0.5) * job.clouds);
-    if (job.pattern == 3) {
+    if (style == 3) {
         float4 photo = plain(print, p, job.pixel);
         color = mix(color, photo.rgb, photo.a);
     }
-    for (int i = 0; i < int(job.count) && job.pattern != 3; i++) {
+    for (int i = 0; i < int(job.count) && style != 3; i++) {
         constant Plate &plate = job.plates[i];
         float2 q = p - plate.offset;
-        float covered = job.pattern == 0 ? grain(print, i, q) : job.pattern == 1 ? dots(print, i, q) : dither(print, i, q);
+        float covered = 0;
+        switch (style) {
+        case 0: covered = grain(print, i, q); break;
+        case 1: covered = dots(print, i, q); break;
+        case 2: covered = dither(print, i, q); break;
+        case 4: covered = lines(print, i, q); break;
+        case 5: covered = hatch(print, i, q); break;
+        case 6: covered = linocut(print, i, q); break;
+        case 7: covered = screenprint(print, i, q); break;
+        case 8: covered = photocopy(print, i, q); break;
+        default: covered = amount(print, i, q, job.pixel, 0);
+        }
         color = mix(color, mix(color * plate.ink.rgb, plate.ink.rgb, plate.ink.a), covered * plate.strength);
     }
     float2 at = p - job.place.xy, size = job.place.zw;
