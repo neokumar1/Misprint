@@ -1,5 +1,14 @@
 # Changes
 
+## 1.2.0
+
+Put a title on your print, or cut out the subject.
+
+- **Title:** big words above the photo, across it, or behind the subject, like on a magazine cover. In eight fonts, and always as large as they can be
+- The title belongs to one of your inks and moves with it, and the other inks leave room for it
+- Misprint picks the ink that's easiest to read, and adds a thin outline where the photo is too busy
+- **Only the subject:** click the paper to take away the background, in every style and on plain photos. Your Mac finds the subject by itself, without the internet
+
 ## 1.1.0
 
 Six new ways to print, and everything is faster.

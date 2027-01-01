@@ -111,6 +111,8 @@ private func open(_ studio: Studio) async throws {
         let before = studio.settings
         await studio.setCutOut(true)
         #expect(studio.settings == before && studio.subjects == .none && studio.whyNotBehind != nil && !studio.undo.canUndo)
+        studio.titlePlace = .behind
+        #expect(studio.title.place == .above)
     }
 
     @Test func aTitleIsForOnePhotoAndItsLookForAll() async throws {

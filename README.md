@@ -14,6 +14,8 @@ Misprint prints your photos with real inks, a little out of line, the way a riso
 - **Prints in nine styles,** from fine grain to linocut. Eighteen looks give you a start.
 - **Lets you grab an ink.** Click one, then drag the print. The arrow keys move it in tiny steps, and a double-click puts it back.
 - **Moves.** Press Space, and the print is made again and again, never quite the same, like hand-printed animation.
+- **Puts a title on it,** above the photo, across it, or behind whoever is in it, like on a magazine cover.
+- **Cuts out the subject,** so it stands on bare paper.
 - **Shows how the photo was taken**, if you want: the camera and its settings, as a line below the photo or a card on it. That works on plain photos, too.
 - **Fits where you post:** square, 4:5, story or wide. Save a PNG, an MP4 or a GIF, copy it, or drag it straight into another app.
 - **Remembers your look.** The next photo starts with your last one, and you can keep looks under a name.
@@ -33,6 +35,20 @@ Click the style in the bar to see your own photo in all of them. You can grab an
 | <img src="docs/pictures/photocopy.jpg" alt="The fruit in hard contrast, with toner dust in the lighter parts."> | <img src="docs/pictures/dither.jpg" alt="The fruit, printed in small squares."> | <img src="docs/pictures/smooth.jpg" alt="The fruit in pure, even ink without a pattern."> |
 
 Smooth has no pattern, so it has no slider. **Photo** leaves your photo as it is.
+
+## A title, and only the subject
+
+| Above | Across | Behind | Only the subject |
+|---|---|---|---|
+| <img src="docs/pictures/title-above.jpg" alt="The words Fresh Fruit in big pink letters above the print of the fruit."> | <img src="docs/pictures/title-across.jpg" alt="The words Fresh Fruit in big letters across the lower part of the print."> | <img src="docs/pictures/title-behind.jpg" alt="The words Fresh Fruit behind the orange, whose leaves cover a part of the letters."> | <img src="docs/pictures/subject.jpg" alt="The fruit without its background on bare paper, with the title behind it."> |
+
+Click the **Title** button, the one with the two letters, and type. The title is always as large as it can be.
+
+- **It belongs to one of your inks.** Grab that ink, and the title moves with it. The other inks leave room for it, so bare paper shows where it slips.
+- **Misprint picks the ink** that's easiest to read. Where the photo is too busy for any of them, the letters get a thin outline. You can choose another ink, or letters of bare paper.
+- **Behind** needs a clear subject with some room around it. Otherwise the title goes across.
+
+To cut out the subject, click the paper in the bar and choose **Only the subject**. Misprint then picks the inks for the subject alone. Your Mac finds it by itself, without the internet, so this works best with a person, an animal or a thing that stands out from what's behind it.
 
 ## Camera details
 

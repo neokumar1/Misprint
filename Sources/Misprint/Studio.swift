@@ -279,6 +279,12 @@ final class Studio {
 
     var title: Title { settings.title ?? Title() }
 
+    /// Without a subject there's nothing to stand behind, so that can't be chosen. The choice from the last photo waits for the next one.
+    var titlePlace: Title.Place {
+        get { title.place == .behind && subjects == .none ? .across : title.place }
+        set { if newValue != titlePlace, newValue != .behind || subjects != .none { setTitle { $0.place = newValue } } }
+    }
+
     /// Why the title can't stand behind the subject, if it can't.
     var whyNotBehind: String? {
         switch subjects {

@@ -21,8 +21,8 @@ struct TitleForm: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Title").font(.poster(17))
             TextField("Title", text: Binding { title.text } set: { text in if text != title.text { studio.setTitle { $0.text = text } } }, prompt: Text("Your title"))
-            Picker("Place", selection: Binding { title.place } set: { place in studio.setTitle { $0.place = place } }) {
-                ForEach(Title.Place.allCases, id: \.self) { Text($0.title).tag($0).disabled($0 == .behind && studio.subjects == .none) }
+            Picker("Place", selection: Binding { studio.titlePlace } set: { studio.titlePlace = $0 }) {
+                ForEach(Title.Place.allCases, id: \.self) { Text($0.title).tag($0).selectionDisabled($0 == .behind && studio.subjects == .none) }
             }
             .pickerStyle(.segmented)
             .buttonSizing(.flexible)

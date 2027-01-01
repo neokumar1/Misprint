@@ -12,7 +12,7 @@ make pictures   # prints the README's pictures again
 
 | Folder | What it does |
 |---|---|
-| `Sources/MisprintPress` | Inks, splitting a photo into them, the GPU press, camera details, and the files. No windows |
+| `Sources/MisprintPress` | Inks, splitting a photo into them, the GPU press, titles, cutting out the subject, camera details, and the files. No windows |
 | `Sources/Misprint` | The app: the print, the ink bar, looks and menus |
 | `Sources/MisprintRender` | For developers: prints, timings, the README's pictures, the icon and the installer's background |
 

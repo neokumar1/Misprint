@@ -139,6 +139,14 @@ case "pictures" where arguments.count == 2:
         let caption = Caption(details, for: photo.shot)
         jpeg(try press.picture(press.split(loaded, for: look), look, on: Sheet(photo: photo.aspect, caption: caption), caption: caption, long: 1100), "details-\(style).jpg")
     }
+    guard let subject = try await Subject(in: photo.small(Subject.longest)) else { fatalError("This Mac can't find the fruit.") }
+    let mask = try press.load(subject)
+    for (name, place, texture, isCutOut) in [("title-above", Title.Place.above, Texture.grain, false), ("title-across", .across, .smooth, false), ("title-behind", .behind, .screenprint, false), ("subject", .behind, .grain, true)] {
+        var look = Look(plates, texture: texture, coarseness: 0.5)
+        if isCutOut { look.plates = [Plate("Teal"), Plate("Hot Pink", x: 0.003, y: 0.002), Plate("Yellow", x: -0.003)] }
+        let title = Title("Fresh Fruit", place: place, font: place == .across ? .futura : .helvetica, ink: place == .above ? "Hot Pink" : nil)
+        jpeg(try press.picture(press.split(loaded, for: look, mask: mask, isCutOut: isCutOut), look, on: Sheet(photo: photo.aspect, format: .portrait, crop: Crop(x: 0.44), title: title), title: title, long: 1100), "\(name).jpg")
+    }
 case "icon" where arguments.count == 2:
     // A folder that iconutil turns into the .icns file.
     let press = try Press(), folder = URL(filePath: arguments[1])
@@ -156,6 +164,10 @@ case "time" where arguments.count == 2:
     let press = try time("Start the press") { try Press() }
     let photo = try time("Read the photo") { try Photo(URL(filePath: arguments[1])) }
     let small = try time("Make a small copy") { try photo.small(480) }
+    let middle = try photo.small(Subject.longest), started = ContinuousClock.now
+    var subject = try await Subject(in: middle)
+    if subject == nil { subject = try await Subject(in: Photo.stillLife()) }
+    print("Find the subject", String(format: "%.1f ms", (ContinuousClock.now - started) / .milliseconds(1)))
     let loaded = try time("Give it to the GPU") { _ = try press.load(small); return try press.load(photo) }
     for count in 2...4 { _ = time("Pick \(count) inks") { photo.inks(count: count, on: .named("Natural")) } }
     for texture in Texture.allCases {
@@ -168,6 +180,12 @@ case "time" where arguments.count == 2:
         print("  the same with a card".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", card[30] * 1000, card[59] * 1000))
         print("Print \(look.name), \(long) pixels".padding(toLength: 34, withPad: " ", startingAt: 0), String(format: "%7.2f ms of GPU time, slowest %.2f", times[30] * 1000, times[59] * 1000))
     }
+    let title = Title("Anything at all", place: .behind), look = NamedLook.included[0].look, mask = try time("Load a subject") { try press.load(subject!) }, sheet = Sheet(photo: photo.aspect, title: title)
+    let stencils = try time("Split only the subject") { try press.split(loaded, for: look, mask: mask, isCutOut: true) }
+    let first = try time("Draw a title") { try press.headline(title, look, stencils, on: sheet, width: 2000) }
+    _ = try time("Draw it again") { try press.headline(title, look, stencils, on: sheet, width: 2000, reusing: first) }
+    let titled = try (0..<60).map { _ in try press.printingTime(stencils, look, on: sheet, title: title, long: 2000) }.sorted()
+    print("Print it with a title", String(format: "%7.2f ms of GPU time", titled[30] * 1000))
     _ = try time("Save a picture of 3840 pixels") { try Export.png(press.picture(press.split(loaded, for: NamedLook.included[0].look), NamedLook.included[0].look, on: Sheet(photo: photo.aspect), long: 3840)) }
 default: explain()
 }
